@@ -1,11 +1,11 @@
 ## mPIXdaq: Data acquisition for *miniPIX EDU* pixel detector 
 ----------------------------------------------------------------  
 
-                                                Vers. 0.9.0, July 2025
+                                                Vers. 0.9.1, July 2025
 
 The [miniPIX EDU](https://advacam.com/camera/minipix-edu) is a camera
 for radiation based on the [Timepix](https://home.cern/tags/timepix) 
-pixel read-put chip with 256x256 radiation-sensitive pixels of 5x55µm² 
+pixel read-out chip with 256x256 radiation-sensitive pixels of 5x55µm² 
 area and 300µm depth each. The chip is covered by a very thin foil to 
 permit α and β radiation to reach  the pixels. The device is enclosed 
 in a sturdy aluminum housing with a USB 2.0 interface.
@@ -22,20 +22,21 @@ The vendor provides a ready-to-use program for different computer
 platforms as well as a software-development kit for own applications. 
 
 The code provided here is a minimalist example to read out single
-frames, i.e. a set of 256x256 measurements accumulated over a given, 
-fixed time interval. Each frame is displayed as an image with a
-logarithmic color scale representing the deposited energy. 
+frames, i.e. a full set of 256x256 measurements accumulated over a 
+given, fixed time interval. Each frame is displayed as an image with
+a logarithmic color scale representing the deposited energy. 
 The analysis of the recorded signals, i.e. clustering of pixels, energy
 determination and visualization, is achieved with standard open-source
 tools for data analysis. It is therefore well-suited to give high-school
-or university students detailed insights and to enable them to carry out their own studies.
+or university students detailed insights and to enable them to carry out
+their own studies.
 
 
 ## Getting ready for data taking
 
 This code has been tested on *Ubuntu*, *openSuse* and on *Raspberry Pi*
 for the 32bit 64bit versions of *OS12*. 
-Other Linux distributions, however,  should not pose any problem.
+Other Linux distributions, however, should not pose any problem.
 
 To get started, follow the steps below: 
 
@@ -55,8 +56,10 @@ The package may also be installed in your virtual python environment:
   - `python -m pip install .`
 
 
-Now everything is set up to enjoy your miniPIX EDU. Just run the *Python* program from any working directory.  
-  ``run_mPIXdaq.py`` 
+Now everything is set up to enjoy your miniPIX EDU. Just run the *Python* 
+program from any working directory by typing   
+
+   > ``run_mPIXdaq.py``.
 
 If you plan to record data, note that the path to the output file
 is relative to the current working directory. 
@@ -64,21 +67,22 @@ is relative to the current working directory.
 *Note* that the *pypixet* initialization is set up to write log-files
 and configuration data to the directory */tmp/mPIX/*.
 
-It is also worth noting that on some systems the current directory,
+It is also worth mentioning that on some systems the current directory,
 ".", needs to be contained in the `LD_LIBRARY_PATH` so that the *Python*
-interface *pypixet* finds all its *C* libraries. This is also done in the Python script ``run_mPIXdaq.py`` by temporarily modifying the environment 
+interface *pypixet* finds all its *C* libraries. This is also done in the 
+*Python* script ``run_mPIXdaq.py`` by temporarily modifying the environment 
 variable `LD_LIBRARY_PATH` if necessary and then restarting to execute the
  *Python* code. Starting the *Python* code by a different mechanism may
 not work without adjusting the environment variable `LD_LIBRARY_PATH`. 
 In the *bash* shell, this is achieved by `export LD_LIBRARY_PATH='.'` on
-the command line. Note, however, that such a permanent change could 
-open up a security gap!
+the command line. Note, however, that such a permanent change opens up
+a security gap on your computer!
  
 
 ## Running the example script
 
-Available options of the *Python* example to steer data taking 
-and data archival to disk are shown by typing 
+Available options of the *Python* example to steer data taking and 
+data archival to disk are shown by typing 
 
   ``run_mPIXdaq.py --help``, resulting in the following output:
 
@@ -108,7 +112,8 @@ options:
 ```
 The default values are adjusted to situations with low rates, where
 frames from the *miniPIX* with an integration time of
-`acq_time = 0.2` are read. For the graphics display, `number_of_buffers=25` recent frames are overlaid, leading to an integration time of 5 s. 
+`acq_time = 0.2` are read. For the graphics display, `overlay = 25` 
+recent frames are overlaid, leading to an integration time of 5 s. 
 These images represent a two-dimensional pixel map with a color code 
 indicating the energy measured in each pixel. 
 
@@ -119,7 +124,7 @@ parameter `circularity_cut` ranging from 0. for perfectly linear
 to 1. for perfectly circular clusters. Technically, the covariance
 matrix of the clusters is calculated, and the circularity is the 
 ratio of the smaller and the larger of the two eigenvalues of the
-covariance matrix. This simple procedure already  provides a good
+covariance matrix. This simple procedure already provides a good
 separation of α and β particles and of isolated pixels not assigned
 to clusters. The latter ones have a high probability of being produced in
 interactions of photons, while electrons from β radiation or from 
@@ -138,11 +143,13 @@ time and may take some time on slow computers.
 
 The default data acquisition is based on the function 
 *doSimpleIntegralAcquisition()* from  the *ADVACAM* *Python* API.
-A fixed number of frames (*acq_counts*) with an adjustable accumulation time (*acq_time*) are read from the miniPIX device and added up. 
+A fixed number of frames (*acq_counts*) with an adjustable accumulation
+time (*acq_time*) are read from the miniPIX device and added up. 
 
 The chosen readout mode is *PX_TPXMODE_TOT*, where "ToT" means 
 "time over threshold". This quantity shows good proportionality
-to the deposited energy ath high signal values, but shows a strong non-linear behaviour for small signals near the detection threshold 
+to the deposited energy ath high signal values, but a strong 
+non-linear behavior for small signals near the detection threshold 
 of the miniPIX. Calibration constants are stored on the miniPIX
 device for each pixel, which are used to provide deposited energies
 per pixel in units of keV. 
@@ -163,7 +170,8 @@ Macintosh arm64 architectures. The contents of a typical directory is:
 Note that the copyright of these libraries belongs to ADVACAM. 
 The libraries may be downloaded from their web page, 
 [ADVACAM DWONLOADS](https://advacam.com/downloads/). 
-They are provided here as a *Python* package for convenience. 
+They are provided here as as *Python* packages for some platforms
+for convenience. 
 
 
 ## Data Analysis
@@ -173,34 +181,49 @@ based on standard libraries and functions. Pixels are clustered with
 *scipy.cluster.DBSCAN* (Density-Based Spatial Clustering of
 Applications with Noise) in a very simple configuration. 
 The shape of the clusters is determined from the ratio of the smaller 
-and the larger one of the two eigenvalues of the covariance matrix calculated from the *x* and *y* coordinates of the pixels in a cluster. 
+and the larger one of the two eigenvalues of the covariance matrix 
+calculated from the *x* and *y* coordinates of the pixels in a cluster. 
 For circular clusters, as produced by α radiation, this ratio is close
 to one, while it is almost zero for the longer traces from β radiation.  
 
-The figure below shows the graphical display of the program and the
-typical distributions of the pixel and cluster energies and the
-number of pixels per cluster. The source used was a weakly
-radioactive stone from the Black Forest containing a small amount of
-Uranium and its decay products. The pixel map shown in the figure was 
-sampled over a time of two seconds. The histogram in the lower-right
+The figure below shows the graphical display of the program with a 
+pixel image and the typical distributions of the pixel and cluster 
+energies and the number of pixels per cluster. The source used was a 
+weakly radioactive stone from the Black Forest containing a small amount
+of Uranium and its decay products. The pixel map shown in the figure was 
+sampled over a time of five seconds. The histogram in the lower-right
 corner shows how well the cluster types discriminate different types
-of radiation:  α rays in the green band with relatively low numbers 
-of pixels pwr cluster, electrons (β) as long tracks with large numbers
-of pixels per cluster and rather low energies, and 𝛾 rays as single
-pixels not associated to clusters. Some of the electron tracks 
-with typically low energies also stem from photon interactions 
+of radiation: α rays in the green band with relatively low numbers 
+of pixels per cluster, electrons (β) as long tracks with large numbers
+of pixels per cluster and rather low energies. Single pixels not 
+associated to clusters originate from 𝛾 rays. Some of the electron 
+tracks  with typically low energies also stem from photon interactions 
 in the detector material (via the Compton process).
 
 ![The graphical display of miniPIXdaq](miniPIXdaq.png)
+
+The analysis shown here is suitable for low-rate scenarios, e.g.
+the analysis of natural radiation as emitted by minerals like
+Pitchblend (=Uraninit).  Columbit, Thorianit and others. Radon
+accumulated from the air in the basement rooms on the surface
+of an electrostatically charged ballon also work fine. Therefore,
+the frame collection is chosen to be on the order of seconds, 
+so that analysis results can be displayed in real-time on 
+a sufficiently fast computer including the Raspberry Pi 5.
+
+For applications at higher rate, the analysis may have to
+be done off-line by reading data from recorded files,
+or multiple cores must be used for the analysis task.  
 
 
 ## Sensor Details
 
 The miniPIX EDU is based on the [*Timepix*](https://home.cern/tags/timepix)
 hybrid silicon pixel device, consisting of a semiconductor detector chip
-segmented into 256 x 256 square pixels with a pitch of 55 mm that is bump-bonded to the readout chip. Each element of the pixel matrix is
+segmented into 256 x 256 square pixels with a pitch of 55 mm that is 
+bump-bonded to the readout chip. Each element of the pixel matrix is
 connected to its own preamplifier, discriminator and digital counter
- integrated on the readout chip. 
+integrated on the readout chip. 
 
 The built-in *Medipix2* variant of the chip is operated in the so-called
 "frame mode", i.e. all pixels are read out at the same time, providing
@@ -221,4 +244,170 @@ which is optionally applied to obtain pixel readings in units of keV.
 The calibration is reliable up to pixel energies of one MeV. 
 Higher pixel  energies may result when frames with short acquisition 
 time are summed up. For details, see the article by J. Jakubek, 
-*Precise energy calibration of pixel detector working in time-over-threshold mode*, NIM A 633 (2011), 5262-5265*.
+*Precise energy calibration of pixel detector working in time-over-threshold mode*, 
+NIM A 633 (2011), 5262-5265*.
+
+
+## Package Structure
+
+This package consists of one *Python* file with several classes providing 
+the base functionality. As mentioned above, it relies on 
+[ADVACAM libraries](https://wiki.advacam.cz/wiki/Python_API)
+for setting-up and reading the sensor. 
+Other dependencies are well-known libraries from the "Python" eco-system 
+for data analysis:
+
+  - `numpy`
+  - `matplotlib`,
+  - `scipy.cluster.DBSCAN`
+  - `numpy.cov`
+  - `numpy.linalg.eig`
+
+The classes and scripts of the package are
+
+  - class `miniPIXdaq`
+  - class `frameAnalyzer`
+  - class `runDAQ`
+  - class `bhist`
+  - class `scatterplot`
+  - package script `run_mPIXdaq.py`
+
+
+Details on the interfaces are given below.
+
+```
+class miniPIXdaq:
+    """Initialize, readout miniPIX EDU device and store data
+
+    After initialization, data from the device is stored in a
+    ring buffer and the current buffer index is sent to the
+    calling process via a Queue in an infinite loop, which
+    ends when data is entered in a command Queue.
+
+    Args:
+
+      - ac_count: number of frames to overlay
+      - ac_time: acquisition time
+
+    Queues for communication and synchronization
+
+      - dataQ:  Queue to transfer data
+      - cmsQ: command Queue
+
+    Data structure:
+
+       - fBuffer: ring buffer with recent frame data
+
+    """
+```
+
+```
+class frameAnalyzer:
+    """Analyze frame data
+      - find clusters
+      - compute cluster energies
+      Args: a 2d-frame from the miniPIX
+      Returns:
+      - n_pixels: number of pixels with energy > 0
+      - n_clusters: number of clusters
+      - n_cpixels: number of pixels per cluster
+      - circularity: circularity per cluster (0. for linear, 1. for circular)
+      - cluster_energies: energy per cluster
+    """
+```
+These classes are used by the class `runDAQ`, which initializes all 
+components including the graphical output for monitoring if the on-going 
+data acquisition in real-time. It accepts command-line arguments to 
+set various options, as already described above. 
+
+```
+  class runDAQ:
+    """run miniPIX data acquisition and analysis
+
+    class to handle:
+
+        - command-line arguments
+        - initialization of miniPIX device of input file
+        - real-time analysis of data frames
+        - animated figures to show a live view of incoming data
+        - event loop controlling data acquisition, data output to file
+          graphical display
+    """
+```
+
+Tow helper classes implement 1d and 2d histogramming functionality for
+efficient and fast animation using methods from `matplotlib.pyplot`.
+
+```
+class bhist:
+    """one-dimensional histogram for animation, based on bar graph
+    supports multiple classes as stacked histogram
+
+    Args:
+        * data: tuple of arrays to be histogrammed
+        * bindeges: array of bin edges
+        * xlabel: label for x-axis
+        * ylabel: label for y axis
+        * yscale: "lin" or "log" scale
+        * labels: labels for classes
+        * colors: colors corresponding to labels
+    """
+```
+
+```
+class scatterplot:
+    """two-dimensional scatter plot for animation, based on numpy.histogram2d
+    supports multiple classes of data, plots a '.' in the corresponding color
+    in every non-zero bin of a 2d-histogram
+
+    Args:
+        * data: tuple of pairs of cordinates  (([x], [y]), ([], []), ...)
+          per class to be shown
+        * binedges: 2 arrays of bin edges ([bex], [bey])
+        * xlabel: label for x-axis
+        * ylabel: label for y axis
+        * labels: labels for classes
+        * colors: colors corresponding to labels
+    """
+```
+
+A package script `run_mPIXdaq` is provided as an example to tie 
+everything together in a running Program. 
+Because the ADVACAM *Python* interface (`pypixet.so`) expects 
+C-libraries and configuration files in the very same directory 
+as *pypixet.so* itself, some tricky manipulation of the environment 
+variable `LD_LIBRAREY_PATH` is needed to ensure that all libraries
+are loaded and the *miniPIX* is correctly initialized. 
+
+```
+#!/usr/bin/env python3
+import os, sys
+
+# pypixet requires '.' in LD_LIBRARY_PATH so that al neccessary C-libratreis are found
+#  - add current directory to LD-LIBRARY_PATH
+#  - and restart python script for changes to take effect
+
+path_modified = False
+
+if 'LD_LIBRARY_PATH' not in os.environ:
+    os.environ['LD_LIBRARY_PATH'] = '.'
+    path_modified = True
+elif not '.' in os.environ['LD_LIBRARY_PATH']:
+    os.environ['LD_LIBRARY_PATH'] += ':.'
+    path_modified = True
+
+if path_modified:
+    print(" ! added '.' to LD_LIBRARY_PATH")
+    try:
+        os.execv(sys.argv[0], sys.argv)
+    except Exception as e:
+        sys.exit('EXCEPTION: Failed to Execute under modified environment, ' + e)
+else:  # restart python script for setting to take effect
+    # get current working directory before importing minipix libraries
+    wd = os.getcwd()
+    from mpixdaq import mpixdaq  # this changes the working directory!
+
+    rD = mpixdaq.runDAQ(wd)  # start daq in working directory
+    rD()
+```
+

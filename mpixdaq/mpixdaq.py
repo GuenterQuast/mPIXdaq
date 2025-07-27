@@ -31,7 +31,10 @@ import numpy as np
 from queue import Queue
 from threading import Thread
 
+import matplotlib as mpl
 import matplotlib.pyplot as plt
+
+plt.style.use("dark_background")
 from matplotlib.colors import LogNorm
 from sklearn.cluster import DBSCAN
 
@@ -61,22 +64,37 @@ def import_npy_append_array():
 
 
 #
-#  functions and classes - - - - -
+#  main functions and classes - - - - -
 #
+
 # - handling the miniPIX EDU device
 
 
 class miniPIXdaq:
-    """Initialize and readout miniPIX EDU device
+    """Initialize, readout miniPIX EDU device and store data
+
+    After initialization, data from the device is stored in a
+    ring buffer and the current buffer index is sent to the
+    calling process via a Queue in an infinite loop, which
+    ends when data is entered in a command Queue.
 
     Args:
+
       - ac_count: number of frames to overlay
       - ac_time: acquisition time
-      - dataQ:  Queue to receive data
+
+    Queues for communication and synchronization
+
+      - dataQ:  Queue to transfer data
       - cmsQ: command Queue
+
+    Data structure:
+
+       - fBuffer: ring buffer with recent frame data
+
     """
 
-    def __init__(self, ac_count=10, ac_time=0.1, dataQ=None, cmdQ=None):
+    def __init__(self, ac_count=10, ac_time=0.1):
         """initialize miniPIX device and set up data acquisition"""
 
         # no device yet
@@ -85,8 +103,8 @@ class miniPIXdaq:
         # import python interface to ADVACAM libraries
         try:
             import_pixet()
-        except:
-            print("!!! failed to import pypixet library")
+        except Exception as e:
+            print("!!! failed to import pypixet library ", str(e))
             return
 
         # start miniPIX software
@@ -112,17 +130,26 @@ class miniPIXdaq:
         # OPMs = ["PX_TPXMODE_MEDIPIX", "PX_TPXMODE_TOT", "PX_TPXMODE_1HIT", "PX_TPXMODE_TIMEPIX"]
         # device initialization
         pixcfg = self.dev.pixCfg()  # Create the pixels configuration object
+        # enable output of pixel energies
         pixcfg.setModeAll(self.pixet.PX_TPXMODE_TOT)
-        self.dev.useCalibration(1)  # pixel values in keV
-
+        if self.dev.useCalibration(1):  # pixel values in keV
+            print("!!! Could not enable device calibration")
+        else:
+            print("*==* running in ToT mode converted to keV")
         # parameters controlling data acquisition
         #  -  ac_count, ac_time, fileType, fileName
         #     if ac_count>1: frame data is available only from last frame
-        self.count = ac_count
-        self.time = ac_time
-        # Queues for communication
-        self.dataQ = dataQ
-        self.cmdQ = cmdQ
+        self.ac_count = ac_count
+        self.ac_time = ac_time
+
+        # ring buffer for data collection
+        self.Nbuf = 8
+        self.fBuffer = np.zeros((self.Nbuf, self.npx * self.npx), dtype=np.float32)
+        self.widx = 0
+
+        # Queues for communication and synchronization
+        self.dataQ = Queue(self.Nbuf)
+        self.cmdQ = Queue(1)
 
     def device_info(self):
         pars = self.dev.parameters()
@@ -156,7 +183,7 @@ class miniPIXdaq:
             c = np.array(c)
             t = np.array(t)
             print(
-                f"   calibration parameters:"
+                "   calibration parameters:"
                 + f"  a: {a.mean():.3g} +/- {a.std():.2g}"
                 + f"  b: {b.mean():.3g} +/- {b.std():.2g}"
                 + f"  c: {c.mean():.3g} +/- {c.std():.2g}"
@@ -164,12 +191,18 @@ class miniPIXdaq:
             )
 
     def __call__(self):
-        """Read *count* frames with *ac_time* accumulation time each and add all up
+        """Read *ac_count* frames with *ac_time* accumulation time each and add all up
         return data via Queue
         """
         while self.cmdQ.empty():
-            rc = self.dev.doSimpleIntegralAcquisition(self.count, self.time, self.pixet.PX_FTYPE_AUTODETECT, "")
-            self.dataQ.put(self.dev.lastAcqFrameRefInc().data() if rc == 0 else None)
+            rc = self.dev.doSimpleIntegralAcquisition(self.ac_count, self.ac_time, self.pixet.PX_FTYPE_AUTODETECT, "")
+            if rc != 0:
+                print("!!! miniPIX device readout error: ", self.dev.lastError())
+                self.dataQ.put(None)
+            # get frame and store in ring buffer
+            self.fBuffer[self.widx, :] = self.dev.lastAcqFrameRefInc().data()
+            self.dataQ.put(self.widx)
+            self.widx = self.widx + 1 if self.widx < self.Nbuf - 1 else 0
 
     def __del__(self):
         pypixet.exit()
@@ -181,15 +214,26 @@ class frameAnalyzer:
         """Analyze frame data
           - find clusters
           - compute cluster energies
+          - compute position and covariance matrix of x- and y-coordinates
+          - analyze cluster shape (using eigenvalues of covariance matrix)
+          - construct a tuple with cluster properties
+
+        Note: this algorithm only works if clusters do not overlap!
 
         Args: a 2d-frame from the miniPIX
 
         Returns:
+
           - n_pixels: number of pixels with energy > 0
           - n_clusters: number of clusters
           - n_cpixels: number of pixels per cluster
           - circularity: circularity per cluster (0. for linear, 1. for circular)
           - cluster_energies: energy per cluster
+
+          - self.clusters is a tuple with properties per cluster with mean of x and y coordinates,
+            number of pixels, energy, and eigenvalues of covariance matrix and orientation:
+            format  ( (x,y), n_pix, energy, (var_mx, var_mn), angle )
+
         """
 
         self.total_Energy = f[f > 0].sum()  # raw pixel energy
@@ -198,37 +242,67 @@ class frameAnalyzer:
 
         if self.n_pixels == 0:
             self.n_clusters = 0
-            self.n_cpixels = None
-            self.circularity = None
-            self.cluster_energies = None
-            self.Energy_in_clusters = 0.0
-            self.E_unass = self.total_Energy
-            self.np_unass = self.n_pixels
+            self.n_cpixels = np.array([])
+            self.circularity = np.array([])
+            self.cluster_energies = np.array([])
             return self.n_pixels, self.n_clusters, self.n_cpixels, self.circularity, self.cluster_energies
 
-        # find clusters (lines,  blobs and unassigned)
-        #   find clusters with points separated by an euclidian distance less than 1.5 and
+        # find clusters (lines,  circular  and unassigned)
+        #   find clusters with points separated by an Euclidian distance less than 1.5 and
         #     min. of 3 points (i.e. tow neighbours) for central points
         self.clabels = np.array(DBSCAN(eps=1.5, min_samples=2).fit(self.pixel_list).labels_)
         self.n_clusters = len(set(self.clabels)) - (1 if -1 in self.clabels else 0)
 
-        # sum up cluster energies
+        # analyze clusters found
+
+        # cluster properties
         self.n_cpixels = np.zeros(self.n_clusters + 1, dtype=np.int32)
         self.cluster_energies = np.zeros(self.n_clusters + 1, dtype=np.float32)
         self.circularity = np.zeros(self.n_clusters + 1, dtype=np.float32)
+        # - tuple with properties per cluster, format ( (x,y), n_pix, energy, (var_mx, var_mn), angle)
+        self.clusters = ()
         for _i, _l in enumerate(set(self.clabels)):
             pl = self.pixel_list[self.clabels == _l]
-            # number of pixels in cluster
-            self.n_cpixels[_i] = len(pl)
-            # check whether cluster is linear or circular (from eigenvalues of covariance matrix)
-            if len(pl) > 2:
-                evals, evecs = np.linalg.eig(np.cov(pl[:, 0], pl[:, 1]))
-                self.circularity[_i] = min(evals) / max(evals)
-            # total energy in cluster
-            #        cluster_energies[_i] = f[*pixel_list[labels == _l].T].sum()  # 2d-list as index is tricky!
-            self.cluster_energies[_i] = f[pl[:, 0], pl[:, 1]].sum()  # a more readable approach
 
-        self.Energy_in_clusters = self.cluster_energies[: self.n_clusters].sum()
+            # number of pixels in cluster
+            _npix = len(pl)
+            self.n_cpixels[_i] = _npix
+
+            # energy in cluster
+            #        cluster_energies[_i] = f[*pixel_list[labels == _l].T].sum()  # 2d-list as index is tricky!
+            _energy = f[pl[:, 0], pl[:, 1]].sum()  # a more readable approach
+            self.cluster_energies[_i] = _energy
+
+            # check whether cluster is linear or circular (from eigenvalues of covariance matrix)
+            if _npix > 2:
+                # check if circular blob or a line
+                evals, evecs = np.linalg.eig(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
+                _idmx = 0 if evals[0] > evals[1] else 1
+                _varmx = evals[_idmx]
+                _varmn = evals[1 - _idmx]
+                _angle = np.arctan2(evecs[_idmx, 0], evecs[_idmx, 1])
+                _circ = _varmn / _varmx  # ratio of eigenvalues
+                #                if _varmn > 0.):
+                #                    area = _npix * _npix / (200 * _varmn * _varmx)
+                #                    self.circularity[_i] = 0.5 * (self.circularity[_i] + area)
+                self.circularity[_i] = _circ
+            else:
+                _varmx = 0.0
+                _varmn = 0.0
+                _angle = 0.0
+                _circ = 0.0
+
+            # construct a tuple with object properties
+            if _l != -1:  # clustered pixels
+                _xm = pl[:, 0].mean(dtype=np.float32)
+                _ym = pl[:, 1].mean(dtype=np.float32)
+                self.clusters = self.clusters + (((_xm, _ym), _npix, _energy, (_varmx, _varmn), _angle),)
+            else:  # individual pixels, stored  separately
+                for _j in range(_npix):
+                    self.clusters = self.clusters + (((pl[_j, 0], pl[_j, 1]), 1, f[pl[_j, 0], pl[_j, 1]], (0, 0), 0),)
+
+        # total energy in clusters and unassigned pixels and energy
+        # self.Energy_in_clusters = self.cluster_energies[: self.n_clusters].sum()
         # self.np_unass = self.n_cpixels[self.n_clusters]
         # self.E_unass = self.cluster_energies[self.n_clusters]
 
@@ -246,38 +320,270 @@ class frameAnalyzer:
                 print(f"!!! warning: Energy {E_from_clusters} ne.  energy from pixels {self.total_Energy}")
 
 
+class miniPIXana:
+    """Analysis of miniPIX frames for low-rate scenarios,
+    where on-line analysis is possible and animated graphs are meaningful
+
+    Animated graph of (overlayed) pixel images and cluster properties
+    """
+
+    def on_mpl_close(self, event):
+        """call-back for matplotlib 'close_event'"""
+        self.mpl_active = False
+
+    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, acq_time=1.0):
+        """initialize figure with pixel image, two histograms and a scatter plot
+
+        Args:
+           - npix: number of pixels per axis (256)
+           - nover: number of frames to overlay
+           - unit: unit of energy measurement ("keV" or "µs ToT")
+           - circ: circularity of "round" clusters (0. - 1.)
+           - acq_time: accumulation time per read-out frame
+        """
+
+        self.npx = npix
+        self.n_overlay = nover
+        self.circularity_cut = circ
+        self.unit = unit
+        self.acq_time = acq_time
+
+        # - data structure to store miniPIX frames and analysis results per frame
+        self.framebuf = np.zeros((self.n_overlay, self.npx, self.npx), dtype=np.float32)
+        self.i_buf = 0
+        self.i_frame = 0
+        # cumulative image
+        self.cimage = np.zeros((self.npx, self.npx), dtype=np.float32)
+        # frame summary statistics
+        self.n_clusters = 0
+        self.Energy = 0.0
+        self.np_unass = 0
+        self.E_unass = 0.0
+
+        # set-up frame analyzer
+        self.frameAna = frameAnalyzer()
+
+        # - prepare a figure with subplots
+        self.fig = plt.figure('PIX data', figsize=(11.5, 8.5), facecolor="#1f1f1f")
+        self.fig.suptitle("miniPiX EDU Data Acquisition and Analysis", size="xx-large", color="cornsilk")
+        self.fig.canvas.mpl_connect('close_event', self.on_mpl_close)
+        self.mpl_active = True
+        self.fig.subplots_adjust(left=0.05, bottom=0.03, right=0.97, top=0.99, wspace=0.0, hspace=0.1)
+        plt.tight_layout()
+        gs = self.fig.add_gridspec(nrows=16, ncols=16)
+
+        # - - 2d-display for pixel map
+        self.axim = self.fig.add_subplot(gs[:, :-4])
+        self.axim.set_title("Pixel Energy Map " + self.unit, y=0.96, size="x-large")
+        self.axim.set_xlabel("# x        ", loc="right")
+        self.axim.set_ylabel("# y             ", loc="top")
+        # no default frame around graph
+        self.axim.set_frame_on(False)
+        _rect = mpl.patches.Rectangle((0, 0), 255, 255, linewidth=1, edgecolor='grey', facecolor='none')
+        self.axim.add_patch(_rect)
+        self.vmin = 0.5
+        vmax = 500
+        self.img = self.axim.imshow(np.zeros((self.npx, self.npx)), origin="lower", cmap='hot', norm=LogNorm(vmin=self.vmin, vmax=vmax))
+        cbar = self.fig.colorbar(self.img, shrink=0.6, aspect=40, pad=-0.045)
+        self.img.set_clim(vmin=self.vmin, vmax=vmax)
+        # cbar.set_label("Energy " + unit, loc="top", labelpad=-5 )
+        self.axim.arrow(146, 261.0, 110.0, 0, length_includes_head=True, width=1.5, color="b")
+        self.axim.arrow(110, 261.0, -110.0, 0, length_includes_head=True, width=1.5, color="b")
+        self.axim.text(115.0, 259, "14 mm")
+        if self.acq_time is not None and self.acq_time > 0.0:
+            txt_overlay = f"integration time {acq_time * nover:.1f} s"
+        else:
+            txt_overlay = f"sum of {int(self.n_overlay)} frames"
+        self.axim.text(0.05, -0.055, txt_overlay, transform=self.axim.transAxes, color="royalblue")
+        self.im_text = self.axim.text(0.075, -0.08, "#", transform=self.axim.transAxes, color="r", alpha=0.75)
+
+        #  - histogram of pixel energies
+        self.axh1 = self.fig.add_subplot(gs[1:5, -4:])
+        nbins1 = 65
+        max1 = 1300
+        be1 = np.linspace(0, max1, nbins1 + 1, endpoint=True)
+        self.bhist1 = bhist(
+            ax=self.axh1, data=([],), binedges=be1, xlabel="pixel energies " + self.unit, ylabel="", yscale="log", labels=None, colors=('r',)
+        )
+
+        # - histogram of cluster energies
+        self.axh2 = self.fig.add_subplot(gs[6:10, -4:])
+        nbins2 = 100
+        max2 = 10000
+        be2 = np.linspace(0, 10000, nbins2 + 1, endpoint=True)
+        self.bhist2 = bhist(
+            ax=self.axh2,
+            data=([], []),
+            binedges=be2,
+            xlabel="cluster energies " + self.unit,
+            ylabel="",
+            yscale="log",
+            labels=("linear", "circular"),
+            colors=('yellow', 'cyan'),
+        )
+
+        # - scatter plot: cluster energies & sizes
+        self.ax3 = self.fig.add_subplot(gs[11:15, -4:])
+        mxx = 10000
+        bex = np.linspace(0.0, mxx, 250, endpoint=True)
+        mxy = 50
+        bey = np.linspace(0.0, mxy, 50, endpoint=True)
+        # initialize for 3 classes of ([x],[y]) pairs
+        self.scpl = scatterplot(
+            ax=self.ax3,
+            data=(([], []), ([], []), ([], [])),
+            binedges=(bex, bey),
+            xlabel="cluster energies (keV)",
+            ylabel="pixels per cluster",
+            labels=("linear", "circular", "single pixels"),
+            colors=('yellow', 'cyan', 'r'),
+        )
+
+        # show plots in interactive mode
+        plt.ion()
+        plt.show()
+
+        self.dt_last_plot = 0.0
+        self.t_start = time.time()
+
+    def anaviz(self, frame2d):
+        """analyze frame data and update image and plots"""
+        n_pixels, n_clusters, n_cpixels, circularity, cluster_energies = self.frameAna(frame2d)
+
+        if n_clusters > 0:
+            self.Energy = cluster_energies.sum()
+            self.Energy_in_clusters = cluster_energies[:n_clusters].sum()
+            self.np_unass = n_cpixels[n_clusters]  # last entry is for unassigned
+            self.E_unass = cluster_energies[n_clusters]
+        else:
+            self.Energy = frame2d[frame2d > 0].sum()  # raw pixel energy
+            self.Energy_in_clusters = 0.0
+            self.np_unass = n_pixels
+            self.E_unass = self.Energy
+        self.n_clusters = n_clusters
+
+        # boolean indices for linear and circular objects
+        is_lin = circularity[:n_clusters] <= self.circularity_cut
+        is_cir = circularity[:n_clusters] > self.circularity_cut
+
+        # update histogram 1 with pixel energies
+        self.bhist1.add((frame2d[frame2d > 0],))
+
+        # update histogram 2 with cluster energies
+        if n_clusters > 0:
+            self.bhist2.add((cluster_energies[:n_clusters][is_lin], cluster_energies[:n_clusters][is_cir]))
+
+        # update scatter plot
+        xlin = cluster_energies[:n_clusters][is_lin]
+        ylin = n_cpixels[:n_clusters][is_lin]
+        xcir = cluster_energies[:n_clusters][is_cir]
+        ycir = n_cpixels[:n_clusters][is_cir]
+        self.scpl.add([(xlin, ylin), (xcir, ycir), ([self.E_unass], [self.np_unass])])
+
+    def __call__(self, frame2d, dt_alive):
+        """update cumulative pixel image, analyze data and
+        update histograms, scatter plot and status text
+        """
+        self.dt_alive = dt_alive
+        self.i_frame += 1
+        # subtract oldest frame ...
+        self.cimage -= self.framebuf[self.i_buf]
+        # ... and store new one in ring-buffer
+        self.framebuf[self.i_buf, :, :] = frame2d[:, :]
+        # and add actual data to cumulated values
+        self.cimage += frame2d
+        if self.i_buf < self.n_overlay - 1:
+            self.i_buf = self.i_buf + 1
+        else:
+            # buffer filled, analyze data
+            self.anaviz(self.cimage)
+            # reset buffer index
+            self.i_buf = 0
+
+        dt_active = time.time() - self.t_start
+        # update, redraw and show all subplots in figure
+        if dt_active - self.dt_last_plot > 0.15:  # limit number of graphics updates
+            dead_time_fraction = 1.0 - dt_alive / dt_active
+            status = (
+                f"#{self.i_frame}   active {dt_active:.0f}s   alive {dt_alive:.0f}s "
+                + f"  clusters = {self.n_clusters:.0f} / {self.Energy:.0f}keV "
+                + f"  single pixels: {self.np_unass:.0f} / {self.E_unass:.0f}keV"
+                + 10 * " "
+            )
+            self.img.set(data=self.cimage)
+            self.im_text.set_text(status)
+            # self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
+            self.fig.canvas.draw_idle()
+            self.fig.canvas.flush_events()
+            self.dt_last_plot = dt_active
+
+
 # helper classes and functions  - - - - -
 class bhist:
     """one-dimensional histogram for animation, based on bar graph
+    supports multiple classes as stacked histogram
 
     Args:
-        * data: array containing float values to be histogrammed
-        * bins: array of bin edges
+        * data: tuple of arrays to be histogrammed
+        * bindeges: array of bin edges
         * xlabel: label for x-axis
         * ylabel: label for y axis
         * yscale: "lin" or "log" scale
+        * labels: labels for classes
+        * colors: colors corresponding to labels
     """
 
-    def __init__(self, ax=None, data=None, bins=50, xlabel="x", ylabel="freqeuency", yscale="log"):
+    def __init__(self, ax=None, data=None, binedges=None, xlabel="x", ylabel="freqeuency", yscale="log", labels=None, colors=None):
         # ### own implementation of one-dimensional histogram (numpy + pyplot bar) ###
 
-        self.bc, self.be = np.histogram(data if data is not None else [], bins)  # histogram data
-        self.bheights = self.bc
-        self.bcnt = (self.be[:-1] + self.be[1:]) / 2.0
-        self.w = 0.8 * (self.be[1] - self.be[0])
+        if type(data) != type((1,)):
+            print("! bhist requires a tuple as input, not ", type(data))
+
+        self.n_classes = len(data)
+
         if ax is None:
-            self.bars = plt.bar(self.bcnt, self.bc, align="center", width=self.w, facecolor="b", edgecolor="grey", alpha=0.5)
-            self.ax = plt.gca()
+            fig = plt.figure()
+            self.ax = fig.add_subplot()
         else:
             self.ax = ax
-            self.bars = ax.bar(self.bcnt, self.bc, align="center", width=self.w, facecolor="b", edgecolor="grey", alpha=0.5)
+
+        if labels is None:
+            if self.n_classes == 1:
+                labels = [None]
+            else:
+                labels = ["class " + str(_ic) for _ic in range(self.n_classes)]
+        if colors is None:
+            colors = self.n_classes * [None]
+
+        self.bheights = []
+        self.bars = []
+        # plot class 1
+        _bc, self.be = np.histogram(data[0], binedges)  # histogram data
+        self.bheights.append(_bc)
+        self.bcnt = (self.be[:-1] + self.be[1:]) / 2.0
+        self.w = 0.8 * (self.be[1] - self.be[0])
+        self.bars.append(plt.bar(self.bcnt, _bc, align="center", width=self.w, facecolor=colors[0], label=labels[0], edgecolor="grey", alpha=0.75))
+        sum = _bc
+
+        # plot other classes
+        for _ic in range(1, self.n_classes):
+            _bc, _be = np.histogram(data[_ic], binedges)  # histogram data
+            self.bheights.append(_bc)
+            self.bars.append(
+                plt.bar(
+                    self.bcnt, _bc, align="center", width=self.w, facecolor=colors[_ic], label=labels[_ic], edgecolor="grey", alpha=0.75, bottom=sum
+                )
+            )
+            sum = sum + _bc
 
         self.ax.set_xlabel(xlabel)
         self.ax.set_ylabel(ylabel)
-        _mx = max(self.bheights)
+        _mx = max(sum)
         self.maxh = _mx if _mx > 0.0 else 1000
         self.ax.set_ylim(0.9, self.maxh)
         self.ax.set_yscale(yscale)
+        if labels[0] is not None:
+            self.ax.legend(loc="upper right")
 
     def set(self, data):
         """set new histogram data
@@ -287,10 +593,17 @@ class bhist:
 
         Action: update pyplot bar graph
         """
-        bc, be = np.histogram(data, self.be)  # histogram data
-        for _b, _h in zip(self.bars, bc):
-            _b.set_height(_h)
-        _mx = max(bc)
+
+        sum = np.zeros(len(self.bheights[0]))
+        for _i in range(self.n_classes):
+            _ic = self.n_classes - 1 - _i
+            _bc, _be = np.histogram(data[_ic], self.be)  # histogram data ...
+            self.bheights[_ic] = _bc
+            for _b, _h in zip(self.bars[_ic], self.bheights[_ic] + sum):
+                _b.set_height(_h)
+            sum = sum + self.bheights[_ic]
+
+        _mx = max(sum)
         if _mx > self.maxh:
             self.maxh = 1.2 * _mx
             self.ax.set_ylim(0.9, self.maxh)
@@ -301,45 +614,64 @@ class bhist:
         Args:
             * data: heights for each bar
 
-        Action: update pyplot bar graph
+        Action: update pyplot bar objects
         """
-        bc, be = np.histogram(data, self.be)  # histogram data ...
-        self.bheights = self.bheights + bc  # and add to existing
-        for _b, _h in zip(self.bars, self.bheights):
-            _b.set_height(_h)
 
-        _mx = max(self.bheights)
+        sum = np.zeros(len(self.bheights[0]))
+        for _i in range(self.n_classes):
+            # plot bars in reverse order
+            _ic = self.n_classes - 1 - _i
+            _bc, _be = np.histogram(data[_ic], self.be)  # histogram data ...
+            self.bheights[_ic] = self.bheights[_ic] + _bc  # and add to existing
+            for _b, _h in zip(self.bars[_ic], self.bheights[_ic] + sum):
+                _b.set_height(_h)
+            sum = sum + self.bheights[_ic]
+
+        _mx = max(sum)
         if _mx > self.maxh:
             self.maxh = 1.2 * _mx
             self.ax.set_ylim(0.9, self.maxh)
 
 
 class scatterplot:
-    """two-dimensional scatter for animation, based on numpy.histogram2d
-             plots a '.' in every non-zero bin of a 2d-histogram
+    """two-dimensional scatter plot for animation, based on numpy.histogram2d
+    supports multiple classes of data, plots a '.' in the corresponding color
+    in every non-zero bin of a 2d-histogram
 
     Args:
-      * data: list of pairs of cordinates [ [[x], [y]], [[], []], ...]
-      * bins: 2 arrays of bin edges [[bex], [bey]]
-      * xlabel: label for x-axis
-      * ylabel: label for y axix
-      * labels: labels for classes
-      * colors: colors corresponding to labels
+        * data: tuple of pairs of cordinates (([x], [y]), ([], []), ...)
+          per class to be shown
+        * binedges: 2 arrays of bin edges [[bex], [bey]]
+        * xlabel: label for x-axis
+        * ylabel: label for y axis
+        * labels: labels for classes
+        * colors: colors corresponding to labels
     """
 
-    def __init__(self, ax=None, data=None, bins=None, xlabel="x", ylabel="y", labels=None, colors=None):
+    def __init__(self, ax=None, data=None, binedges=None, xlabel="x", ylabel="y", labels=None, colors=None):
         #  own implementation of 2d scatter plot (numpy + pyplot.plot() ###
 
-        # initialize bins
-        self.bex = bins[0]
-        self.bey = bins[1]
-        self.bcntx = (self.bex[:-1] + self.bex[1:]) / 2.0
-        self.bcnty = (self.bey[:-1] + self.bey[1:]) / 2.0
+        if type(data) != type((1,)):
+            print("! scatterplot requires a tuple as input, not", type(data))
 
         self.n_classes = len(data)
+        # initialize bins
+        self.binedges = binedges
+        self.bex = binedges[0]
+        self.bey = binedges[1]
+        self.bcntx = (self.bex[:-1] + self.bex[1:]) / 2.0
+        self.bcnty = (self.bey[:-1] + self.bey[1:]) / 2.0
+        # bin widths
+        self.bwx = self.bex[1] - self.bex[0]
+        self.bwy = self.bey[1] - self.bey[0]
+        # fraction of bin width as plot off-set for classes
+        self.pofx = [(_i + 1) * self.bwx / (self.n_classes + 1) - self.bwx / 2.0 for _i in range(self.n_classes)]
+        self.pofy = [(_i + 1) * self.bwy / (self.n_classes + 1) - self.bwy / 2.0 for _i in range(self.n_classes)]
+
         self.H2d = []
-        for _i in range(self.n_classes):
-            _H2d, _bex, _bey = np.histogram2d(data[_i][0], data[_i][1], bins)  # numpy 2d histogram function
+        for _ic in range(self.n_classes):
+            # use numpy histogram2d to creade histogram arrays, one per class
+            _H2d, _bex, _bey = np.histogram2d(data[_ic][0], data[_ic][1], self.binedges)
             self.H2d.append(_H2d)
 
         if ax is None:
@@ -349,49 +681,73 @@ class scatterplot:
             self.ax = ax
         self.ax.set_xlabel(xlabel)
         self.ax.set_ylabel(ylabel)
+        # self.ax.set_facecolor('k')
 
         # create initial plot
         if labels is None:
-            labels = [str(i) for i in range(n_classes)]
+            if self.n_classes == 1:
+                labels = [None]
+            else:
+                labels = ["class " + str(_ic) for _ic in range(self.n_classes)]
         if colors is None:
             colors = n_classes * [None]
 
         self.gr = []
-        for _i in range(self.n_classes):
-            # _xy_list = np.argwhere(self.H2d[_i] > 0)
+        for _ic in range(self.n_classes):
+            # _xy_list = np.argwhere(self.H2d[_ic] > 0)
             # _x = self.bcntx[_xy_list[:, 0]]
             # _y = self.bcntx[_xy_list[:, 1]]
-            _x, _y = np.nonzero(H2d[_i])
-            (_gr,) = ax.plot(_x, _y, label=labels[_i], colors=colors[_i], marker='.', markersize=1, ls='', alpha=0.5)
+            _xidx, _yidx = np.nonzero(self.H2d[_ic])
+            _x = self.bcntx[_xidx]
+            _y = self.bcnty[_yidx]
+            (_gr,) = ax.plot(_x, _y, label=labels[_ic], color=colors[_ic], marker='.', markersize=1, ls='', alpha=0.75)
             self.gr.append(_gr)
         self.ax.set_xlim(self.bex[0], self.bex[-1])
         self.ax.set_ylim(self.bey[0], self.bey[-1])
+        if labels[0] is not None:
+            self.ax.legend(loc="upper right")
 
     def set(self, data):
-        for _i in range(self.nclasses):
-            _H2d, _bex, _bey = np.histogram2d(data[_i][0], data[_i][1], bins)  # numpy 2d histogram function
-            self.H2d[_i] = _H2d
-            _x, _y = np.nonzero(H2d[_i])
-            self.gr[_i].set_xdata()
-            self.gr[_i].set_ydata()
+        for _ic in range(self.n_classes):
+            _H2d, _bex, _bey = np.histogram2d(data[_ic][0], data[_ic][1], self.binedges)  # numpy 2d histogram function
+            self.H2d[_ic] = _H2d
+            _xidx, _yidx = np.nonzero(self.H2d[_ic])
+            self.gr[_ic].set(data=(self.bcntx[_xidx], self.bcnty[_yidx]))
 
     def add(self, data):
-        for _i in range(self.nclasses):
-            _H2d, _bex, _bey = np.histogram2d(data[_i][0], data[_i][1], bins)  # numpy 2d histogram function
-            self.H2d[_i] = self.H2d[_i] + _H2d
-            _x, _y = np.nonzero(H2d[_i])
-            self.gr[_i].set_xdata()
-            self.gr[_i].set_ydata()
+        """update scatter-plot data
+
+        Args:
+            * data: new (xy)-paris to be added
+
+        Action: update pyplot line objects
+        """
+
+        for _ic in range(self.n_classes):
+            _H2d, _bex, _bey = np.histogram2d(data[_ic][0], data[_ic][1], self.binedges)  # numpy 2d histogram function
+            self.H2d[_ic] = self.H2d[_ic] + _H2d
+            _xidx, _yidx = np.nonzero(self.H2d[_ic])
+            self.gr[_ic].set(data=(self.bcntx[_xidx] + self.pofx[_ic], self.bcnty[_yidx] + self.pofy[_ic]))
 
 
 class runDAQ:
-    """run miniPIX data acquition and analysis"""
+    """run miniPIX data acquisition, analysis and real-time graphics
+
+    class to handle:
+
+        - command-line arguments
+        - initialization of miniPIX device of input file
+        - real-time analysis of data frames
+        - animated figures to show a live view of incoming data
+        - event loop controlling data acquisition, data output to file
+          graphical display
+    """
 
     def __init__(self, wd_path):
-        """initialize
+        """initialize:
+
         - options from command line arguments
-        - miniPIX detector or
-        - optionally input from file
+        - miniPIX detector or optionally input from file
         - graphics display
         """
 
@@ -401,15 +757,12 @@ class runDAQ:
         os.chdir(wd_path)
         self.wd_path = wd_path
 
-        # not running yet
-        self.mpl_active = False
-
         # parse command line arguments
         parser = argparse.ArgumentParser(description="read, analyze and display data from miniPIX EDU device")
         parser.add_argument('-v', '--verbosity', type=int, default=1, help='verbosity level (1)')
-        parser.add_argument('-o', '--overlay', type=int, default=25, help='number of frames to overlay in graph (25)')
-        parser.add_argument('-a', '--acq_time', type=float, default=0.2, help='acquisition time/frame (0.2)')
-        parser.add_argument('-c', '--acq_count', type=int, default=1, help='number of frames to add (1)')
+        parser.add_argument('-o', '--overlay', type=int, default=10, help='number of frames to overlay in graph (10)')
+        parser.add_argument('-a', '--acq_time', type=float, default=0.1, help='acquisition time/frame (0.1)')
+        parser.add_argument('-c', '--acq_count', type=int, default=5, help='number of frames to add (5)')
         parser.add_argument('-f', '--file', type=str, default='', help='file to store frame data')
         parser.add_argument('-t', '--time', type=int, default=36000, help='run time in seconds')
         parser.add_argument('--circularity_cut', type=float, default=0.5, help='cicrularity cut')
@@ -427,8 +780,6 @@ class runDAQ:
         self.circularity_cut = args.circularity_cut
         self.run_time = args.time
 
-        self.integration_time = self.acq_count * self.acq_time * self.n_overlay
-
         print(f"\n*==* script {sys.argv[0]} executing in working directory {self.wd_path}")
 
         if self.out_filename is not None:
@@ -437,11 +788,11 @@ class runDAQ:
 
         # try to load pypixet library and connect to miniPIX
         if self.read_filename is None:
-            maxsize = 16
-            self.dataQ = Queue(maxsize)
-            self.cmdQ = Queue(1)
+            self.tot_acq_time = self.acq_count * self.acq_time
+            print(f"     * overlaying {self.n_overlay} frames with {self.tot_acq_time} s")
+            print(f"     * readout {self.acq_count} x {self.acq_time} s")
             # initialize data acquisition object
-            self.daq = miniPIXdaq(self.acq_count, self.acq_time, self.dataQ, self.cmdQ)
+            self.daq = miniPIXdaq(self.acq_count, self.acq_time)
             if self.daq.dev is None:
                 _a = input("  Problem with miniPIX device - read data from file ? (y/n) > ")
                 if _a in {'y', 'Y', 'j', 'J'}:
@@ -455,12 +806,11 @@ class runDAQ:
                     self.daq.device_info()
                 self.npx = self.daq.npx
                 self.unit = "(keV)" if self.daq.dev.isUsingCalibration() else "ToT (µs)"
-                self.title = "pixel energy map " + self.unit
         #  end device initialization ---
 
         if self.read_filename is not None:
             # read from file if requested
-            print("data from file " + self.read_filename)
+            print("*==* data from file " + self.read_filename)
             suffix = pathlib.Path(self.read_filename).suffix
             if suffix == ".gz":
                 f = gzip.GzipFile(self.read_filename)
@@ -478,118 +828,35 @@ class runDAQ:
             self.n_frames_in_file = shape[0]
             self.npx = shape[1]
             self.unit = "(keV)"
-            self.title = "pixel energy map from file (keV)"
+            self.acq_time = 0.0  # acquitition time unknown, as not stored in file
+            self.tot_acq_time = self.acq_count * self.acq_time
+
             print(f" found {self.n_frames_in_file} pixel frames in file")
 
-        # finally, initialize figures
-        self.init_figs()
-
-    def on_mpl_close(self, event):
-        """call-back for matplotlib for 'close_event'"""
-        self.mpl_active = False
-
-    def init_figs(self):
-        """initialize figure with pixel image, histograms and scatter plot"""
-        # - prepare a figure with subplots
-        fig = plt.figure('PIX data', figsize=(11.5, 8.5))
-        fig.suptitle("miniPiX EDU Data Acquisition", size="xx-large", color="darkblue")
-        fig.canvas.mpl_connect('close_event', self.on_mpl_close)
-        self.mpl_active = True
-        fig.subplots_adjust(left=0.05, bottom=0.03, right=0.97, top=0.99, wspace=0.0, hspace=0.1)
-        plt.tight_layout()
-        gs = fig.add_gridspec(nrows=16, ncols=16)
-        self.fig = fig
-
-        # - - 2d-display for pixel map
-        axim = fig.add_subplot(gs[:, :-4])
-        axim.set_title(self.title, y=0.97, size="x-large")
-        axim.set_xlabel("# x        ", loc="right")
-        axim.set_ylabel("# y        ", loc="top")
-        self.vmin = 0.5
-        vmax = 500
-        self.img = axim.imshow(np.zeros((self.npx, self.npx)), cmap='hot', norm=LogNorm(vmin=self.vmin, vmax=vmax))
-        cbar = fig.colorbar(self.img, shrink=0.6, aspect=40, pad=-0.03)
-        self.img.set_clim(vmin=self.vmin, vmax=vmax)
-        # cbar.set_label("Energy " + unit, loc="top", labelpad=-5 )
-        axim.arrow(146, -5.0, 110.0, 0, length_includes_head=True, width=1.5, color="darkblue")
-        axim.arrow(110, -5.0, -110.0, 0, length_includes_head=True, width=1.5, color="darkblue")
-        axim.text(115.0, -3, "14 mm")
-        axim.text(0.05, -0.055, f"integration time {int(self.integration_time)}s", transform=axim.transAxes, color="b")
-        self.im_text = axim.text(0.05, -0.09, "#", transform=axim.transAxes, color="darkred", alpha=0.7)
-        plt.box(False)
-
-        # plot analysis results
-        #  - histogram of pixel energies
-        axh1 = fig.add_subplot(gs[1:5, -4:])
-        nbins1 = 100
-        max1 = 1300
-        be1 = np.linspace(0, max1, nbins1 + 1, endpoint=True)
-        self.bhist1 = bhist(ax=axh1, bins=be1, xlabel="pixel energies" + self.unit, ylabel="", yscale="log")
-        # - histogram of cluster energies
-        axh2 = fig.add_subplot(gs[6:10, -4:])
-        nbins2 = 100
-        max2 = 10000
-        be2 = np.linspace(0, 10000, nbins2 + 1, endpoint=True)
-        self.bhist2 = bhist(ax=axh2, bins=be2, xlabel="cluster energies" + self.unit, ylabel="", yscale="log")
-        # - scatter plot: cluster size vs. cluster energies
-        ax3 = fig.add_subplot(gs[11:15, -4:])
-        ax3.set_xlabel("cluster energies")
-        ax3.set_ylabel("pixels per cluster")
-        (self.gr_lin,) = ax3.plot([], [], label="linear", marker='.', markersize=1, color="b", ls='', alpha=0.5)
-        (self.gr_circ,) = ax3.plot([], [], label="circular", marker='.', markersize=1, color="g", ls='', alpha=0.5)
-        (self.gr_unass,) = ax3.plot([], [], label="unassigned", marker='.', markersize=1, color="r", ls='', alpha=0.8)
-        ax3.set_xlim(0, 10000)
-        ax3.set_ylim(0, 50)
-        ax3.legend(loc="upper right")
-
-        # show plots in interactive mode
-        plt.ion()
-        plt.show()
+        # finally, initialize analyis and figures
+        self.mpixana = miniPIXana(npix=self.npx, nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time)
 
     def __call__(self):
         """run daq loop"""
-        # - data structure to store miniPIX frames and analysis results per frame
-        frame2d = np.zeros((self.npx, self.npx), dtype=np.float32)
-        framebuf = np.zeros((self.n_overlay, self.npx, self.npx), dtype=np.float32)
-        # accumulative image
-        image = np.zeros((self.npx, self.npx), dtype=np.float32)
-        # arrays for cluster statistics
-        n_clusters_buf = np.zeros(self.n_overlay, dtype=np.float32)
-        np_unassigned_buf = np.zeros(self.n_overlay, dtype=np.float32)
-        energy_buf = np.zeros(self.n_overlay, dtype=np.float32)
-        unassigned_buf = np.zeros(self.n_overlay, dtype=np.float32)
-        o_n_clusters = 0
-        o_energy = 0.0
-        o_np_unassigned = 0
-        o_unassigned = 0.0
-        # cordinates for linear and circular clusters and unassigned pixels
-        x3_lin = []
-        y3_lin = []
-        x3_circ = []
-        y3_circ = []
-        x3_unass = []
-        y3_unass = []
-        i_buf = 0
-
-        # set-up analysis
-        frameAna = frameAnalyzer()
 
         # set up daq
         dt_alive = 0.0
         dt_active = 0.0
-        dt_last_plot = 0.0
+        frame2d = np.zeros((self.npx, self.npx), dtype=np.float32)
         i_frame = 0
         # start daq as a Thread
         if self.read_filename is None:
             Thread(target=self.daq, daemon=True).start()
-
         # start daq loop
         print("\n" + 15 * ' ' + "\033[36m type <cntrl C> to end" + "\033[31m", end='\r')
-        t_start = time.time()
         try:
-            while dt_active < self.run_time and self.mpl_active:
+            while dt_active < self.run_time and self.mpixana.mpl_active:
                 if self.read_filename is None:
-                    frame2d[:, :] = np.array(self.dataQ.get()).reshape((self.npx, self.npx))
+                    #                    frame2d[:, :] = np.array(self.daq.dataQ.get()).reshape((self.npx, self.npx))
+                    _idx = self.daq.dataQ.get()
+                    # print(self.daq.dataQ.qsize())
+                    # data as 2d pixel array
+                    frame2d[:, :] = self.daq.fBuffer[_idx].reshape(self.npx, self.npx)
                     dt_alive += self.acq_count * self.acq_time
                     i_frame += 1
                 else:  # from file
@@ -605,80 +872,9 @@ class runDAQ:
                     with NpyAppendArray(out_filename) as npa:
                         npa.append(np.array([frame2d]))
 
-                # analyze data
-                n_pixels, n_clusters, n_cpixels, circularity, cluster_energies = frameAna(frame2d)
-                if n_clusters > 0:
-                    Energy = cluster_energies.sum()
-                    Energy_in_clusters = cluster_energies[:n_clusters].sum()
-                    np_unass = n_cpixels[n_clusters]  # last entry is for unassigned
-                    E_unass = cluster_energies[n_clusters]
-                else:
-                    Energy = frame2d[frame2d > 0].sum()  # raw pixel energy
-                    Energy_in_clusters = 0.0
-                    E_unass = Energy
-                    np_unass = n_pixels
+                # real-time analysis and animated visualization
+                self.mpixana(frame2d, dt_alive)
 
-                # add actual data to cumulated values
-                image = image + frame2d
-                o_n_clusters += n_clusters
-                o_energy += Energy
-                o_np_unassigned += np_unass
-                o_unassigned += E_unass
-                # store in ring-buffers to subtract later
-                framebuf[i_buf] = frame2d
-                n_clusters_buf[i_buf] = n_clusters
-                energy_buf[i_buf] = Energy
-                np_unassigned_buf[i_buf] = np_unass
-                unassigned_buf[i_buf] = E_unass
-                i_buf = i_buf + 1 if i_buf < self.n_overlay - 1 else 0
-                # subtract oldest frame
-                image = image - framebuf[i_buf]
-                o_n_clusters -= n_clusters_buf[i_buf]
-                o_energy -= energy_buf[i_buf]
-                o_np_unassigned -= np_unassigned_buf[i_buf]
-                o_unassigned -= unassigned_buf[i_buf]
-
-                # update histogram 1 with pixel energies
-                self.bhist1.add(frame2d[frame2d > 0])
-
-                # update histogram 2 with cluster energies
-                if cluster_energies is not None:
-                    self.bhist2.add(cluster_energies[:n_clusters])
-
-                # update scatter plot
-                for _i in range(n_clusters):
-                    if circularity[_i] < self.circularity_cut:
-                        x3_lin.append(cluster_energies[_i])
-                        y3_lin.append(n_cpixels[_i])
-                    else:
-                        x3_circ.append(cluster_energies[_i])
-                        y3_circ.append(n_cpixels[_i])
-                if np_unass > 0:
-                    x3_unass.append(E_unass)
-                    y3_unass.append(np_unass)
-
-                # update image and status text
-                dt_active = time.time() - t_start
-                dead_time_fraction = 1.0 - dt_alive / dt_active
-                status = (
-                    f"#{i_frame}   active {dt_active:.0f}s   alive {dt_alive:.0f}s "
-                    + f"  clusters = {o_n_clusters:.0f} / {o_energy:.0f}keV "
-                    + f"  unassigned: {o_np_unassigned:.0f} / {o_unassigned:.0f}keV"
-                    + 10 * " "
-                )
-
-                # uüdate, redraw and show all subplots in fig
-                if dt_active - dt_last_plot > 0.15:  # limit number of graphics updates
-                    self.img.set_data(self.vmin + image)
-                    self.im_text.set_text(status)
-                    self.gr_lin.set_xdata(x3_lin)
-                    self.gr_lin.set_ydata(y3_lin)
-                    self.gr_circ.set_xdata(x3_circ)
-                    self.gr_circ.set_ydata(y3_circ)
-                    self.gr_unass.set_xdata(x3_unass)
-                    self.gr_unass.set_ydata(y3_unass)
-                    self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
-                    dt_last_plot = dt_active
                 # heart-beat for console
                 print(f"  #{i_frame}", end="\r")
 
@@ -690,11 +886,12 @@ class runDAQ:
         finally:
             # end daq loop
             if self.read_filename is None:
-                self.cmdQ.put("e")
-            if self.mpl_active:
-                _a = input("\033[36m\n" + 20 * ' ' + " type <ret> to close window -->\033[0m")
+                self.daq.cmdQ.put("e")
+            if self.mpixana.mpl_active:
+                _a = input("\033[36m\n" + 20 * ' ' + " type <ret> to close window --> ")
+                print("\033[0m")
             else:
-                print("\33[0m\n" + 20 * ' ' + " Window closed, ending ")
+                print("\33[0m\n" + 20 * ' ' + " Window closed, ending \n")
             if self.read_filename is None:
                 pypixet.exit()
 
