@@ -36,7 +36,7 @@ import matplotlib.pyplot as plt
 
 plt.style.use("dark_background")
 from matplotlib.colors import LogNorm
-from sklearn.cluster import DBSCAN
+from scipy.ndimage import label
 
 
 # function for conditional import of ADVACAM libraries
@@ -210,6 +210,45 @@ class miniPIXdaq:
 
 # - class and functions for data analysis
 class frameAnalyzer:
+    def __init__(self):
+        """Analyzer frame data"""
+
+        # structure for connecting pixels in scipy.ndimage.label
+        self.label_structure = [[1, 1, 1], [1, 1, 1], [1, 1, 1]]
+
+    def covmat_2d(self, x, y, vals):
+        """Covariance matrix of sampled 2d distribution
+
+        Args:
+          - x:  x-index _ix of array vals
+          - y:  y-index _iy of array vals
+          - vals: 2d array vals[_ix, _iy]
+
+        Returns:
+          mean: mean_x and mean_y of distribution
+          covmat: covariance matrix of distribution
+
+        (this is probably not the most efficient implementation ...)
+        """
+
+        xy_x, xy_y = np.meshgrid(x, y)
+        _sum = vals[xy_x, xy_y].sum()
+        _sumx = np.matmul(vals[xy_x, xy_y], x).sum()
+        _sumx2 = np.matmul(vals[xy_x, xy_y], x * x).sum()
+        _sumy = np.matmul(y, vals[xy_x, xy_y]).sum()
+        _sumy2 = np.matmul(y * y, vals[xy_x, xy_y]).sum()
+        _sumxy = np.matmul(y, np.matmul(vals[xy_x, xy_y], x))
+
+        meanx = _sumx / _sum
+        varx = _sumx2 / _sum - meanx * meanx
+        meany = _sumy / _sum
+        vary = _sumy2 / _sum - meany * meany
+        cov = _sumxy / _sum - meanx * meany
+        #
+        mean = np.array([meanx, meany])
+        covmat = np.array([[varx, cov], [cov, vary]])
+        return (mean, covmat)
+
     def __call__(self, f):
         """Analyze frame data
           - find clusters
@@ -231,15 +270,17 @@ class frameAnalyzer:
           - cluster_energies: energy per cluster
 
           - self.clusters is a tuple with properties per cluster with mean of x and y coordinates,
-            number of pixels, energy, and eigenvalues of covariance matrix and orientation:
+            number of pixels, energy, eigenvalues of covariance matrix and orientation ([-pi/2, pi/2]):
             format  ( (x,y), n_pix, energy, (var_mx, var_mn), angle )
+
+          - self.pixel_list is a list of dimension n_clusters + 1 and contains the pixels coordinates
+            contributing to each of the clusters. self.pixel_list[-1] contains the list of single pixels
 
         """
 
-        self.total_Energy = f[f > 0].sum()  # raw pixel energy
-        self.pixel_list = np.argwhere(f > 0)
-        self.n_pixels = len(self.pixel_list)
-
+        # find clusters (lines,  circular  and unassigned = single pixels)
+        f_isgt0 = f > 0
+        self.n_pixels = f_isgt0.sum()
         if self.n_pixels == 0:
             self.n_clusters = 0
             self.n_cpixels = np.array([])
@@ -247,59 +288,103 @@ class frameAnalyzer:
             self.cluster_energies = np.array([])
             return self.n_pixels, self.n_clusters, self.n_cpixels, self.circularity, self.cluster_energies
 
-        # find clusters (lines,  circular  and unassigned)
-        #   find clusters with points separated by an Euclidian distance less than 1.5 and
-        #     min. of 3 points (i.e. tow neighbours) for central points
-        self.clabels = np.array(DBSCAN(eps=1.5, min_samples=2).fit(self.pixel_list).labels_)
-        self.n_clusters = len(set(self.clabels)) - (1 if -1 in self.clabels else 0)
+        # timing
+        # _t0 = time.time()
 
-        # analyze clusters found
+        # find connected areas in pixel image using label() from scipy.ndimage
+        f_labeled, n_labels = label(f_isgt0, structure=self.label_structure)
 
-        # cluster properties
+        # separating clusters fom single hits
+        self.clabels = []
+        self.pixel_list = []
+        single_pixel_list = None
+        for _l in range(1, 1 + n_labels):
+            pl = np.argwhere(f_labeled == _l)
+            if len(pl) == 1:
+                # collect single pixels in one pixel list
+                single_pixel_list = pl if single_pixel_list is None else np.concatenate([single_pixel_list, pl])
+            else:
+                self.clabels.append(_l)
+                self.pixel_list.append(pl)
+
+        # store results
+        self.pixel_list.append(single_pixel_list)
+        self.n_clusters = len(self.clabels)
+        # initialize objects filled below
         self.n_cpixels = np.zeros(self.n_clusters + 1, dtype=np.int32)
         self.cluster_energies = np.zeros(self.n_clusters + 1, dtype=np.float32)
         self.circularity = np.zeros(self.n_clusters + 1, dtype=np.float32)
         # - tuple with properties per cluster, format ( (x,y), n_pix, energy, (var_mx, var_mn), angle)
         self.clusters = ()
-        for _i, _l in enumerate(set(self.clabels)):
-            pl = self.pixel_list[self.clabels == _l]
-
+        # loop over clusters
+        for _i in range(self.n_clusters):
             # number of pixels in cluster
-            _npix = len(pl)
-            self.n_cpixels[_i] = _npix
-
+            pl = self.pixel_list[_i]
+            npix = len(pl)
+            self.n_cpixels[_i] = npix
             # energy in cluster
             #        cluster_energies[_i] = f[*pixel_list[labels == _l].T].sum()  # 2d-list as index is tricky!
-            _energy = f[pl[:, 0], pl[:, 1]].sum()  # a more readable approach
-            self.cluster_energies[_i] = _energy
+            energy = f[pl[:, 0], pl[:, 1]].sum()  # a more readable approach
+            self.cluster_energies[_i] = energy
 
-            # check whether cluster is linear or circular (from eigenvalues of covariance matrix)
-            if _npix > 2:
-                # check if circular blob or a line
-                evals, evecs = np.linalg.eig(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
-                _idmx = 0 if evals[0] > evals[1] else 1
-                _varmx = evals[_idmx]
-                _varmn = evals[1 - _idmx]
-                _angle = np.arctan2(evecs[_idmx, 0], evecs[_idmx, 1])
-                _circ = _varmn / _varmx  # ratio of eigenvalues
-                #                if _varmn > 0.):
-                #                    area = _npix * _npix / (200 * _varmn * _varmx)
-                #                    self.circularity[_i] = 0.5 * (self.circularity[_i] + area)
-                self.circularity[_i] = _circ
-            else:
-                _varmx = 0.0
-                _varmn = 0.0
-                _angle = 0.0
-                _circ = 0.0
+            # analyze shape of clusters
+            #  - covariance matrix of pixel area
+            _evals, _evecs = np.linalg.eig(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
+            _idmx = 0 if _evals[0] > _evals[1] else 1
+            _varmx, _varmn = _evals[_idmx], _evals[1 - _idmx]
+            # linearity: variance of uniform distribution on lenght npix is npix**2/12
+            _lin = min(12 * _varmx / (npix * npix), 1.0)
+            _circ = _varmn / _varmx
+            #    _xm = pl[:, 0].mean(dtype=np.float32)
+            #    _ym = pl[:, 1].mean(dtype=np.float32)
 
-            # construct a tuple with object properties
-            if _l != -1:  # clustered pixels
-                _xm = pl[:, 0].mean(dtype=np.float32)
-                _ym = pl[:, 1].mean(dtype=np.float32)
-                self.clusters = self.clusters + (((_xm, _ym), _npix, _energy, (_varmx, _varmn), _angle),)
-            else:  # individual pixels, stored  separately
-                for _j in range(_npix):
-                    self.clusters = self.clusters + (((pl[_j, 0], pl[_j, 1]), 1, f[pl[_j, 0], pl[_j, 1]], (0, 0), 0),)
+            # - covariance matrix of energy distribution
+            (xm, ym), covmat = self.covmat_2d(pl[:, 0], pl[:, 1], f)
+            # calculate eigenvalues and orientation
+            evals, evecs = np.linalg.eig(covmat)
+            _idmx = 0 if evals[0] > evals[1] else 1
+            vare_mx, vare_mn = evals[_idmx], evals[1 - _idmx]
+            angle = np.arctan2(evecs[_idmx, 0], evecs[_idmx, 1])
+            if angle > np.pi / 2.0:
+                angle -= np.pi
+            elif angle < -np.pi / 2.0:
+                angle += np.pi
+            circ = vare_mn / vare_mx  # ratio of eigenvalues
+
+            #            if npix > 10 and energy < 500.0:
+            if energy > 2500.0:
+                print(f"n: {npix}, e: {energy:.0f}, l: {_lin:.2f},  c: {circ:.2f} vx: {vare_mx:.3f} ve/v: {vare_mx / _varmx:.3f}")
+
+            # try to improve circularity by using covered area
+            #                if _varmn > 0.):
+            #                    area = npix * npix / (200 * _varmn * _varmx)
+            #                    self.circularity[_i] = 0.5 * (self.circularity[_i] + area)
+
+            self.circularity[_i] = circ
+
+            # add results to tuple with object properties
+            self.clusters = self.clusters + (((xm, ym), npix, energy, (vare_mx, vare_mn), angle),)
+
+        # finally, store properties of all single-pixel objects
+        single_pix_list = self.pixel_list[self.n_clusters]
+        if single_pix_list is not None:
+            self.n_cpixels[self.n_clusters] = len(single_pix_list)
+            self.cluster_energies[self.n_clusters] = f[single_pix_list[:, 0], single_pix_list[:, 1]].sum()
+            for spx in single_pix_list:
+                self.clusters = self.clusters + (((spx[0], spx[1]), 1, f[spx[0], spx[1]], (0, 0), 0),)
+
+        # alternative clustering  using sclearn.cluster.DBSCAN (is a bit slower)
+        # _t0 = time.time()
+        # pixel_list = np.argwhere(f > 0)
+        # cluster_result = DBSCAN(eps=1.5, min_samples=2, algorithm="ball_tree").fit(self.pixel_list)
+        # clabels = self.cluster_result.labels_
+        # n_clusters = len(set(self.clabels)) - (1 if -1 in self.clabels else 0)
+        # n_single = len(pixel_list[clabels==-1])
+        # _dt = 1000*(time.time() - _t0)
+
+        # timing
+        # _dtsk = 1000 * (time.time() - _t0)
+        # print(f"skimage: found {self.n_clusters} clusters, time: {_dtsk:.1f}ms")
 
         # total energy in clusters and unassigned pixels and energy
         # self.Energy_in_clusters = self.cluster_energies[: self.n_clusters].sum()
@@ -426,8 +511,8 @@ class miniPIXana:
         self.ax3 = self.fig.add_subplot(gs[11:15, -4:])
         mxx = 10000
         bex = np.linspace(0.0, mxx, 250, endpoint=True)
-        mxy = 50
-        bey = np.linspace(0.0, mxy, 50, endpoint=True)
+        mxy = 55
+        bey = np.linspace(0.0, mxy, mxy, endpoint=True)
         # initialize for 3 classes of ([x],[y]) pairs
         self.scpl = scatterplot(
             ax=self.ax3,
@@ -492,17 +577,20 @@ class miniPIXana:
         self.framebuf[self.i_buf, :, :] = frame2d[:, :]
         # and add actual data to cumulated values
         self.cimage += frame2d
+
+        self.clusters = None
         if self.i_buf < self.n_overlay - 1:
             self.i_buf = self.i_buf + 1
         else:
             # buffer filled, analyze data
             self.anaviz(self.cimage)
+            self.clusters = self.frameAna.clusters
             # reset buffer index
             self.i_buf = 0
 
         dt_active = time.time() - self.t_start
         # update, redraw and show all subplots in figure
-        if dt_active - self.dt_last_plot > 0.15:  # limit number of graphics updates
+        if dt_active - self.dt_last_plot > 0.08:  # limit number of graphics updates
             dead_time_fraction = 1.0 - dt_alive / dt_active
             status = (
                 f"#{self.i_frame}   active {dt_active:.0f}s   alive {dt_alive:.0f}s "
@@ -764,6 +852,7 @@ class runDAQ:
         parser.add_argument('-a', '--acq_time', type=float, default=0.1, help='acquisition time/frame (0.1)')
         parser.add_argument('-c', '--acq_count', type=int, default=5, help='number of frames to add (5)')
         parser.add_argument('-f', '--file', type=str, default='', help='file to store frame data')
+        parser.add_argument('-w', '--writefile', type=str, default='', help='csv file to write cluster data')
         parser.add_argument('-t', '--time', type=int, default=36000, help='run time in seconds')
         parser.add_argument('--circularity_cut', type=float, default=0.5, help='cicrularity cut')
         parser.add_argument('-r', '--readfile', type=str, default='', help='file to read frame data')
@@ -774,13 +863,15 @@ class runDAQ:
         self.verbosity = args.verbosity
         self.out_filename = args.file + '_' + timestamp + '.npy' if args.file != '' else None
         self.read_filename = args.readfile if args.readfile != '' else None
+        self.csv_filename = args.writefile if args.writefile != '' else None
         self.acq_time = args.acq_time
         self.acq_count = args.acq_count
         self.n_overlay = args.overlay
         self.circularity_cut = args.circularity_cut
         self.run_time = args.time
 
-        print(f"\n*==* script {sys.argv[0]} executing in working directory {self.wd_path}")
+        if self.verbosity > 0:
+            print(f"\n*==* script {sys.argv[0]} executing in working directory {self.wd_path}")
 
         if self.out_filename is not None:
             # data recording with npy_append_array()
@@ -789,8 +880,6 @@ class runDAQ:
         # try to load pypixet library and connect to miniPIX
         if self.read_filename is None:
             self.tot_acq_time = self.acq_count * self.acq_time
-            print(f"     * overlaying {self.n_overlay} frames with {self.tot_acq_time} s")
-            print(f"     * readout {self.acq_count} x {self.acq_time} s")
             # initialize data acquisition object
             self.daq = miniPIXdaq(self.acq_count, self.acq_time)
             if self.daq.dev is None:
@@ -801,6 +890,9 @@ class runDAQ:
                 else:
                     exit("Exiting")
             else:  # library and device are ok
+                if self.verbosity > 0:
+                    print(f"     * overlaying {self.n_overlay} frames with {self.tot_acq_time} s")
+                    print(f"     * readout {self.acq_count} x {self.acq_time} s")
                 if self.verbosity > 1:
                     self.show_DeviceInfo = True
                     self.daq.device_info()
@@ -810,7 +902,8 @@ class runDAQ:
 
         if self.read_filename is not None:
             # read from file if requested
-            print("*==* data from file " + self.read_filename)
+            if self.verbosity > 0:
+                print("*==* data from file " + self.read_filename)
             suffix = pathlib.Path(self.read_filename).suffix
             if suffix == ".gz":
                 f = gzip.GzipFile(self.read_filename)
@@ -831,7 +924,16 @@ class runDAQ:
             self.acq_time = 0.0  # acquitition time unknown, as not stored in file
             self.tot_acq_time = self.acq_count * self.acq_time
 
-            print(f" found {self.n_frames_in_file} pixel frames in file")
+            if self.verbosity > 0:
+                print(f" found {self.n_frames_in_file} pixel frames in file")
+
+        self.csvfile = None
+        if self.csv_filename is not None:
+            fn = self.csv_filename + ".csv"
+            self.csvfile = open(fn, "w")
+            self.csvfile.write("x_mean,y_mean,n_pix,energy,var_mx,var_mn,angle\n")
+            if self.verbosity > 0:
+                print("*==* writing clusters to file " + fn)
 
         # finally, initialize analyis and figures
         self.mpixana = miniPIXana(npix=self.npx, nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time)
@@ -865,7 +967,7 @@ class runDAQ:
                         break
                     frame2d = self.fdata[i_frame - 1]
                     ##!time.sleep(1.0)
-                    time.sleep(0.1)
+                    time.sleep(0.05)
 
                 # write frame to file ?
                 if self.out_filename is not None:
@@ -874,6 +976,11 @@ class runDAQ:
 
                 # real-time analysis and animated visualization
                 self.mpixana(frame2d, dt_alive)
+                if self.csvfile is not None and self.mpixana.clusters is not None:
+                    for _xym, _npix, _energy, _var, _angle in self.mpixana.clusters:
+                        print(f"{_xym[0]:.2f},{_xym[1]:.2f},{_npix},{_energy:.1f},{_var[0]:.2f},{_var[1]:.2f},{_angle:.2f}", file=self.csvfile)
+                    if i_frame % 10:
+                        self.csvfile.flush()
 
                 # heart-beat for console
                 print(f"  #{i_frame}", end="\r")
@@ -885,6 +992,8 @@ class runDAQ:
 
         finally:
             # end daq loop
+            if self.csvfile is not None:
+                self.csvfile.close()
             if self.read_filename is None:
                 self.daq.cmdQ.put("e")
             if self.mpixana.mpl_active:
