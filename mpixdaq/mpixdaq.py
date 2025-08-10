@@ -30,13 +30,13 @@ import time
 import numpy as np
 from queue import Queue
 from threading import Thread
+from scipy.ndimage import label
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 
 plt.style.use("dark_background")
 from matplotlib.colors import LogNorm
-from scipy.ndimage import label
 
 
 # function for conditional import of ADVACAM libraries
@@ -52,6 +52,11 @@ def import_pixet():
         from .advacam_armhf import pypixet
     elif mach == 'aarch64' and arch[0] == "64bit":
         from .advacam_arm64 import pypixet
+    elif "Windows" in arch[1]:
+        if arch[0] == '64bit':
+            if sys.version.split()[0] != '3.7.9':
+                print("warning - on MS Windows pypixet only works with Python 3.7.9")
+            from .advacam_win64 import pypixet
     # elif: ### MAC to be done
     else:
         exit(" !!! pypixet not available for architecture " + mach + arch[0])
@@ -209,12 +214,26 @@ class miniPIXdaq:
 
 
 # - class and functions for data analysis
+
+
 class frameAnalyzer:
-    def __init__(self):
-        """Analyzer frame data"""
+    def __init__(self, csv=None):
+        """Analyzer frame data
+
+        Args:
+            csv: file handle of an open txt file to store results
+        """
+
+        self.csvfile = csv
 
         # structure for connecting pixels in scipy.ndimage.label
         self.label_structure = [[1, 1, 1], [1, 1, 1], [1, 1, 1]]
+
+        csvHeader = "time,x_mean,y_mean,n_pix,energy,var_mx,var_mn,angle,xE_mean,yE_mean,varE_mx,varE_mn"
+        if self.csvfile is not None:
+            self.csvfile.write(csvHeader + '\n')
+
+        self.t_start = None
 
     def covmat_2d(self, x, y, vals):
         """Covariance matrix of sampled 2d distribution
@@ -251,11 +270,14 @@ class frameAnalyzer:
 
     def __call__(self, f):
         """Analyze frame data
-          - find clusters
+
+          - find clusters using scipy.ndimage.label()
           - compute cluster energies
           - compute position and covariance matrix of x- and y-coordinates
+          - compute covariance matrix of the energy distribution
           - analyze cluster shape (using eigenvalues of covariance matrix)
           - construct a tuple with cluster properties
+          - optionally write cluster data to a file in csv format
 
         Note: this algorithm only works if clusters do not overlap!
 
@@ -270,14 +292,14 @@ class frameAnalyzer:
           - cluster_energies: energy per cluster
 
           - self.clusters is a tuple with properties per cluster with mean of x and y coordinates,
-            number of pixels, energy, eigenvalues of covariance matrix and orientation ([-pi/2, pi/2]):
-            format  ( (x,y), n_pix, energy, (var_mx, var_mn), angle )
+            number of pixels, energy, eigenvalues of covariance matrix and orientation ([-pi/2, pi/2])
+            and the minimal and maximal eigenvalues of the covariance matrix of the energy distribution:
+            format  ( (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
 
-          - self.pixel_list is a list of dimension n_clusters + 1 and contains the pixels coordinates
+          - self.pixel_list is a list of dimension n_clusters + 1 and contains the pixel indices
             contributing to each of the clusters. self.pixel_list[-1] contains the list of single pixels
 
         """
-
         # find clusters (lines,  circular  and unassigned = single pixels)
         f_isgt0 = f > 0
         self.n_pixels = f_isgt0.sum()
@@ -289,7 +311,9 @@ class frameAnalyzer:
             return self.n_pixels, self.n_clusters, self.n_cpixels, self.circularity, self.cluster_energies
 
         # timing
-        # _t0 = time.time()
+        if self.t_start is None:
+            self.t_start = time.time()
+        t_frame = time.time() - self.t_start
 
         # find connected areas in pixel image using label() from scipy.ndimage
         f_labeled, n_labels = label(f_isgt0, structure=self.label_structure)
@@ -310,7 +334,8 @@ class frameAnalyzer:
         # store results
         self.pixel_list.append(single_pixel_list)
         self.n_clusters = len(self.clabels)
-        # initialize objects filled below
+
+        # initialize objects for each cluster
         self.n_cpixels = np.zeros(self.n_clusters + 1, dtype=np.int32)
         self.cluster_energies = np.zeros(self.n_clusters + 1, dtype=np.float32)
         self.circularity = np.zeros(self.n_clusters + 1, dtype=np.float32)
@@ -328,42 +353,34 @@ class frameAnalyzer:
             self.cluster_energies[_i] = energy
 
             # analyze shape of clusters
-            #  - covariance matrix of pixel area
-            _evals, _evecs = np.linalg.eig(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
+            #  - mean values of x and y and covariance matrix of pixel area
+            x_mean = pl[:, 0].mean(dtype=np.float32)
+            y_mean = pl[:, 1].mean(dtype=np.float32)
+            _evals, _evecs = np.linalg.eigh(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
             _idmx = 0 if _evals[0] > _evals[1] else 1
-            _varmx, _varmn = _evals[_idmx], _evals[1 - _idmx]
-            # linearity: variance of uniform distribution on lenght npix is npix**2/12
-            _lin = min(12 * _varmx / (npix * npix), 1.0)
-            _circ = _varmn / _varmx
-            #    _xm = pl[:, 0].mean(dtype=np.float32)
-            #    _ym = pl[:, 1].mean(dtype=np.float32)
-
-            # - covariance matrix of energy distribution
-            (xm, ym), covmat = self.covmat_2d(pl[:, 0], pl[:, 1], f)
-            # calculate eigenvalues and orientation
-            evals, evecs = np.linalg.eig(covmat)
-            _idmx = 0 if evals[0] > evals[1] else 1
-            vare_mx, vare_mn = evals[_idmx], evals[1 - _idmx]
-            angle = np.arctan2(evecs[_idmx, 0], evecs[_idmx, 1])
+            var_mx, var_mn = _evals[_idmx], _evals[1 - _idmx]
+            angle = np.arctan2(_evecs[_idmx, 0], _evecs[_idmx, 1])
             if angle > np.pi / 2.0:
                 angle -= np.pi
             elif angle < -np.pi / 2.0:
                 angle += np.pi
-            circ = vare_mn / vare_mx  # ratio of eigenvalues
+            # linearity: variance of uniform distribution on lenght npix is npix**2/12
+            linearity = min(12 * var_mx / (npix * npix), 1.0)
+            # circularity as the ratio of the two eigenvalues of the covariance matrix
+            circularity = var_mn / var_mx
 
-            #            if npix > 10 and energy < 500.0:
-            if energy > 2500.0:
-                print(f"n: {npix}, e: {energy:.0f}, l: {_lin:.2f},  c: {circ:.2f} vx: {vare_mx:.3f} ve/v: {vare_mx / _varmx:.3f}")
+            # - covariance matrix of energy distribution
+            (xEm, yEm), covmat = self.covmat_2d(pl[:, 0], pl[:, 1], f)
+            # calculate eigenvalues and orientation
+            _evals, _evecs = np.linalg.eigh(covmat)
+            _idmx = 0 if _evals[0] > _evals[1] else 1
+            varE_mx, varE_mn = _evals[_idmx], _evals[1 - _idmx]
+            # circE = vare_mn / vare_mx  # ratio of eigenvalues
 
-            # try to improve circularity by using covered area
-            #                if _varmn > 0.):
-            #                    area = npix * npix / (200 * _varmn * _varmx)
-            #                    self.circularity[_i] = 0.5 * (self.circularity[_i] + area)
-
-            self.circularity[_i] = circ
+            self.circularity[_i] = circularity
 
             # add results to tuple with object properties
-            self.clusters = self.clusters + (((xm, ym), npix, energy, (vare_mx, vare_mn), angle),)
+            self.clusters = self.clusters + (((x_mean, y_mean), npix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn)),)
 
         # finally, store properties of all single-pixel objects
         single_pix_list = self.pixel_list[self.n_clusters]
@@ -371,9 +388,18 @@ class frameAnalyzer:
             self.n_cpixels[self.n_clusters] = len(single_pix_list)
             self.cluster_energies[self.n_clusters] = f[single_pix_list[:, 0], single_pix_list[:, 1]].sum()
             for spx in single_pix_list:
-                self.clusters = self.clusters + (((spx[0], spx[1]), 1, f[spx[0], spx[1]], (0, 0), 0),)
+                self.clusters = self.clusters + (((spx[0], spx[1]), 1, f[spx[0], spx[1]], (0, 0), 0, (spx[0], spx[1]), (0, 0)),)
 
-        # alternative clustering  using sclearn.cluster.DBSCAN (is a bit slower)
+        if self.csvfile is not None:
+            for _xym, _npix, _energy, _var, _angle, _xyEm, _varE in self.clusters:
+                print(
+                    f"{t_frame:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}"
+                    + f", {_var[0]:.2f}, {_var[1]:.2f}, {_angle:.2f}"
+                    + f", {_xyEm[0]:.2f}, {_xyEm[1]:.2f}, {_varE[0]:.3f}, {_varE[1]:.3f}",
+                    file=self.csvfile,
+                )
+
+        # alternative clustering using sclearn.cluster.DBSCAN (is a bit slower)
         # _t0 = time.time()
         # pixel_list = np.argwhere(f > 0)
         # cluster_result = DBSCAN(eps=1.5, min_samples=2, algorithm="ball_tree").fit(self.pixel_list)
@@ -416,7 +442,7 @@ class miniPIXana:
         """call-back for matplotlib 'close_event'"""
         self.mpl_active = False
 
-    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, acq_time=1.0):
+    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, acq_time=1.0, csv=None):
         """initialize figure with pixel image, two histograms and a scatter plot
 
         Args:
@@ -425,6 +451,7 @@ class miniPIXana:
            - unit: unit of energy measurement ("keV" or "µs ToT")
            - circ: circularity of "round" clusters (0. - 1.)
            - acq_time: accumulation time per read-out frame
+           - csv: an open csv file (passed to frameAnalyser)
         """
 
         self.npx = npix
@@ -446,7 +473,7 @@ class miniPIXana:
         self.E_unass = 0.0
 
         # set-up frame analyzer
-        self.frameAna = frameAnalyzer()
+        self.frameAna = frameAnalyzer(csv=csv)
 
         # - prepare a figure with subplots
         self.fig = plt.figure('PIX data', figsize=(11.5, 8.5), facecolor="#1f1f1f")
@@ -578,13 +605,11 @@ class miniPIXana:
         # and add actual data to cumulated values
         self.cimage += frame2d
 
-        self.clusters = None
         if self.i_buf < self.n_overlay - 1:
             self.i_buf = self.i_buf + 1
         else:
             # buffer filled, analyze data
             self.anaviz(self.cimage)
-            self.clusters = self.frameAna.clusters
             # reset buffer index
             self.i_buf = 0
 
@@ -930,13 +955,14 @@ class runDAQ:
         self.csvfile = None
         if self.csv_filename is not None:
             fn = self.csv_filename + ".csv"
-            self.csvfile = open(fn, "w")
-            self.csvfile.write("x_mean,y_mean,n_pix,energy,var_mx,var_mn,angle\n")
+            self.csvfile = open(fn, "w", buffering=100)
             if self.verbosity > 0:
                 print("*==* writing clusters to file " + fn)
 
         # finally, initialize analyis and figures
-        self.mpixana = miniPIXana(npix=self.npx, nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time)
+        self.mpixana = miniPIXana(
+            npix=self.npx, nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time, csv=self.csvfile
+        )
 
     def __call__(self):
         """run daq loop"""
@@ -976,11 +1002,6 @@ class runDAQ:
 
                 # real-time analysis and animated visualization
                 self.mpixana(frame2d, dt_alive)
-                if self.csvfile is not None and self.mpixana.clusters is not None:
-                    for _xym, _npix, _energy, _var, _angle in self.mpixana.clusters:
-                        print(f"{_xym[0]:.2f},{_xym[1]:.2f},{_npix},{_energy:.1f},{_var[0]:.2f},{_var[1]:.2f},{_angle:.2f}", file=self.csvfile)
-                    if i_frame % 10:
-                        self.csvfile.flush()
 
                 # heart-beat for console
                 print(f"  #{i_frame}", end="\r")
@@ -993,6 +1014,7 @@ class runDAQ:
         finally:
             # end daq loop
             if self.csvfile is not None:
+                self.csvfile.flush()
                 self.csvfile.close()
             if self.read_filename is None:
                 self.daq.cmdQ.put("e")
