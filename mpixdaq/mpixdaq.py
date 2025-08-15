@@ -8,7 +8,7 @@ This code uses standard libraries
 
   - numpy
   - matplotlib,
-  - scipy.cluster.DBSCAN
+  - scipy.ndimage
   - numpy.cov
   - numpy.linalg.eig
 
@@ -30,7 +30,7 @@ import time
 import numpy as np
 from queue import Queue
 from threading import Thread
-from scipy.ndimage import label
+from scipy import ndimage
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -233,10 +233,14 @@ class frameAnalyzer:
         if self.csvfile is not None:
             self.csvfile.write(csvHeader + '\n')
 
+        # an empty numpy array for null results
+        self.ea = np.array([])
+
+        # initialize start-time
         self.t_start = None
 
     def covmat_2d(self, x, y, vals):
-        """Covariance matrix of sampled 2d distribution
+        """Covariance matrix of a sampled 2d distribution
 
         Args:
           - x:  x-index _ix of array vals
@@ -268,6 +272,160 @@ class frameAnalyzer:
         covmat = np.array([[varx, cov], [cov, vary]])
         return (mean, covmat)
 
+    def find_connected(self, frame):
+        """find connected areas in pixel image using label() from scipy.ndimage
+
+        label() works with binary frame data (0/1 or False/True)
+
+        Args:
+
+          - frame: 2d-frame from the miniPIX
+
+        Returns:
+
+          - pixel_list: list of pixel coordinates for each cluster,
+            single pixels collected in pixel_list[self.n_clusters];
+            number of clusters, n_clusters,  is len(pixel_list) - 1,
+            list of unclustered pixels is pixel_list[n_clusters],
+            number of single pixels is len(pixel_list[n_clusters]).
+        """
+
+        f_labeled, n_labels = ndimage.label(frame > 0, structure=self.label_structure)
+
+        # separating clusters fom single hits
+        pixel_list = []
+        sngl_pxl_list = []
+        for _l in range(1, 1 + n_labels):
+            pl = np.argwhere(f_labeled == _l)
+            if len(pl) == 1:
+                # collect single pixels in one pixel list
+                sngl_pxl_list.append(pl[0])
+            else:
+                pixel_list.append(pl)
+        # append single pixels
+        pixel_list.append(sngl_pxl_list)
+
+        # alternative clustering using sclearn.cluster.DBSCAN (is a bit slower)
+        #   this algorithm works with the pixel coordinates
+        # px_list = np.argwhere(f > 0)
+        # cluster_result = DBSCAN(eps=1.5, min_samples=2, algorithm="ball_tree").fit(px_list)
+        # clabels = self.cluster_result.labels_
+        # pixel_list = []
+        # for _l in set(clabels)):
+        #     pl = px_list[clabels == _l]
+        #     pixel_list.append(pl)
+
+        return pixel_list
+
+    def cluster_properties(self, f, pl):
+        """
+        Create  a tuples with properties per cluster:
+            - mean of x and y coordinates,
+            - number of pixels,
+            - energy,
+            - eigenvalues of covariance matrix and orientation ([-pi/2, pi/2])
+            - minimal and maximal eigenvalues of the covariance matrix of the energy distribution:
+
+        Args:
+
+            - f: pixel frame
+            - pl: list of pixels contributing to cluster
+
+        Returns:
+            clusters: tuple of format
+            (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
+
+        """
+
+        npix = len(pl)
+        if npix > 1:
+            # energy in cluster
+            energy = f[pl[:, 0], pl[:, 1]].sum()
+            #  - mean values of x and y and covariance matrix of pixel area
+            x_mean = pl[:, 0].mean(dtype=np.float32)
+            y_mean = pl[:, 1].mean(dtype=np.float32)
+
+            # analyze cluster shape
+            # - covariance matrix of cluster area
+            _evals, _evecs = np.linalg.eigh(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
+            _idmx = 0 if _evals[0] > _evals[1] else 1
+            var_mx, var_mn = _evals[_idmx], _evals[1 - _idmx]
+            # orientation of cluster
+            angle = np.arctan2(_evecs[_idmx, 0], _evecs[_idmx, 1])
+            if angle > np.pi / 2.0:
+                angle -= np.pi
+            elif angle < -np.pi / 2.0:
+                angle += np.pi
+
+            # - covariance matrix of energy distribution
+            (xEm, yEm), covmat = self.covmat_2d(pl[:, 0], pl[:, 1], f)
+            # calculate eigenvalues and orientation
+            _evals, _evecs = np.linalg.eigh(covmat)
+            _idmx = 0 if _evals[0] > _evals[1] else 1
+            varE_mx, varE_mn = _evals[_idmx], _evals[1 - _idmx]
+        else:  # single-pixel object
+            _x, _y = pl[0]
+            x_mean = _x
+            y_mean = _y
+            energy = f[_x, _y]
+            var_mx, var_mn = (0, 0)
+            angle = 0.0
+            xEm, yEm = _x, _y
+            varE_mx, varE_mn = (0, 0)
+        return ((x_mean, y_mean), npix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn))
+
+    def write_csv(self, pixel_clusters):
+        """Write cluster data to csv file"""
+        for _xym, _npix, _energy, _var, _angle, _xyEm, _varE in pixel_clusters:
+            print(
+                f"{self.t_frame:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}"
+                + f", {_var[0]:.2f}, {_var[1]:.2f}, {_angle:.2f}"
+                + f", {_xyEm[0]:.2f}, {_xyEm[1]:.2f}, {_varE[0]:.3f}, {_varE[1]:.3f}",
+                file=self.csvfile,
+            )
+
+    def cluster_summary(self, clusters, n_pixels, n_clusters, n_single):
+        """summarize cluster properties in frame from cluster tuples of format
+              ( (x,y), n_pix, energy, (var_mx, var_mn), angle, (xE, yE), (varE_mx, VarE_mn))
+
+        Args:
+
+          - clusters: list of cluster tuples
+          - n_pixels:   number of pixels with energy > 0
+          - n_clusters: number of clusters with >= 2 pixels
+          - n_single: number of single pixels (not clustered)
+
+        Returns:
+
+          - n_pixels: number of pixels with energy > 0
+          - n_clusters: number of clusters in frame
+          - n_cpixels: number of pixels per cluster
+          - circularity: circularity per cluster (0. for linear, 1. for circular)
+          - cluster_energies: energy per cluster
+          - single_energies: energies in single pixels
+        """
+
+        id_npix = 1
+        id_e = 2
+        id_var = 3
+        n_cpixels = np.zeros(n_clusters + 1, dtype=np.int32)
+        cluster_energies = np.zeros(n_clusters + 1, dtype=np.float32)
+        circularity = np.zeros(n_clusters + 1, dtype=np.float32)
+        single_energies = np.zeros(n_single, dtype=np.int32)
+        for _ic, c in enumerate(clusters):
+            if _ic < n_clusters:
+                # clusters with more than one pixel
+                n_cpixels[_ic] = c[id_npix]
+                cluster_energies[_ic] = c[id_e]
+                circularity[_ic] = c[id_var][1] / c[id_var][0]
+            else:
+                # single pixels
+                single_energies[_ic - n_clusters] = c[id_e]
+        # finally, add summary of single-pixel-clusters
+        n_cpixels[self.n_clusters] = n_single
+        cluster_energies[n_clusters] = single_energies.sum()
+        return n_pixels, n_clusters, n_cpixels, circularity, cluster_energies, single_energies
+
     def __call__(self, f):
         """Analyze frame data
 
@@ -290,134 +448,51 @@ class frameAnalyzer:
           - n_cpixels: number of pixels per cluster
           - circularity: circularity per cluster (0. for linear, 1. for circular)
           - cluster_energies: energy per cluster
+          - single_energies: energies in single pixels
 
           - self.clusters is a tuple with properties per cluster with mean of x and y coordinates,
             number of pixels, energy, eigenvalues of covariance matrix and orientation ([-pi/2, pi/2])
             and the minimal and maximal eigenvalues of the covariance matrix of the energy distribution:
             format  ( (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
 
-          - self.pixel_list is a list of dimension n_clusters + 1 and contains the pixel indices
-            contributing to each of the clusters. self.pixel_list[-1] contains the list of single pixels
-
+          - self.cluster_pxl_lst is a list of dimension n_clusters + 1 and contains the pixel indices
+            contributing to each of the clusters. self.cluster_pxl_lst[-1] contains the list of single pixels
         """
         # find clusters (lines,  circular  and unassigned = single pixels)
-        f_isgt0 = f > 0
-        self.n_pixels = f_isgt0.sum()
+        self.n_pixels = (f > 0).sum()
         if self.n_pixels == 0:
-            self.n_clusters = 0
-            self.n_cpixels = np.array([])
-            self.circularity = np.array([])
-            self.cluster_energies = np.array([])
-            return self.n_pixels, self.n_clusters, self.n_cpixels, self.circularity, self.cluster_energies
+            # n_pixels, n_clusters, n_cpixels, circularity, cluster_energies, single_energies
+            return self.n_pixels, 0, self.ea, self.ea, self.ea, self.ea
 
         # timing
         if self.t_start is None:
             self.t_start = time.time()
-        t_frame = time.time() - self.t_start
+        self.t_frame = time.time() - self.t_start
 
-        # find connected areas in pixel image using label() from scipy.ndimage
-        f_labeled, n_labels = label(f_isgt0, structure=self.label_structure)
+        # find connected pixel areas ("clusters") in frame
+        self.cluster_pxl_lst = self.find_connected(f)
+        self.n_clusters = len(self.cluster_pxl_lst) - 1
+        self.n_single = len(self.cluster_pxl_lst[-1])
 
-        # separating clusters fom single hits
-        self.clabels = []
-        self.pixel_list = []
-        single_pixel_list = None
-        for _l in range(1, 1 + n_labels):
-            pl = np.argwhere(f_labeled == _l)
-            if len(pl) == 1:
-                # collect single pixels in one pixel list
-                single_pixel_list = pl if single_pixel_list is None else np.concatenate([single_pixel_list, pl])
-            else:
-                self.clabels.append(_l)
-                self.pixel_list.append(pl)
-
-        # store results
-        self.pixel_list.append(single_pixel_list)
-        self.n_clusters = len(self.clabels)
-
-        # initialize objects for each cluster
-        self.n_cpixels = np.zeros(self.n_clusters + 1, dtype=np.int32)
-        self.cluster_energies = np.zeros(self.n_clusters + 1, dtype=np.float32)
-        self.circularity = np.zeros(self.n_clusters + 1, dtype=np.float32)
-        # - tuple with properties per cluster, format ( (x,y), n_pix, energy, (var_mx, var_mn), angle)
-        self.clusters = ()
-        # loop over clusters
+        # - list of properties per cluster in format
+        #      ( (x,y), n_pix, energy, (var_mx, var_mn), angle, (xE, yE), (varE_mx, VarE_mn))
+        self.clusters = []
+        # loop over clusters ...
         for _i in range(self.n_clusters):
             # number of pixels in cluster
-            pl = self.pixel_list[_i]
-            npix = len(pl)
-            self.n_cpixels[_i] = npix
-            # energy in cluster
-            #        cluster_energies[_i] = f[*pixel_list[labels == _l].T].sum()  # 2d-list as index is tricky!
-            energy = f[pl[:, 0], pl[:, 1]].sum()  # a more readable approach
-            self.cluster_energies[_i] = energy
+            pl = self.cluster_pxl_lst[_i]
+            self.clusters.append(self.cluster_properties(f, pl))
+        # and single pixels
+        for _is in range(self.n_single):
+            self.clusters.append(self.cluster_properties(f, [self.cluster_pxl_lst[self.n_clusters][_is]]))
 
-            # analyze shape of clusters
-            #  - mean values of x and y and covariance matrix of pixel area
-            x_mean = pl[:, 0].mean(dtype=np.float32)
-            y_mean = pl[:, 1].mean(dtype=np.float32)
-            _evals, _evecs = np.linalg.eigh(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
-            _idmx = 0 if _evals[0] > _evals[1] else 1
-            var_mx, var_mn = _evals[_idmx], _evals[1 - _idmx]
-            angle = np.arctan2(_evecs[_idmx, 0], _evecs[_idmx, 1])
-            if angle > np.pi / 2.0:
-                angle -= np.pi
-            elif angle < -np.pi / 2.0:
-                angle += np.pi
-            # linearity: variance of uniform distribution on lenght npix is npix**2/12
-            linearity = min(12 * var_mx / (npix * npix), 1.0)
-            # circularity as the ratio of the two eigenvalues of the covariance matrix
-            circularity = var_mn / var_mx
-
-            # - covariance matrix of energy distribution
-            (xEm, yEm), covmat = self.covmat_2d(pl[:, 0], pl[:, 1], f)
-            # calculate eigenvalues and orientation
-            _evals, _evecs = np.linalg.eigh(covmat)
-            _idmx = 0 if _evals[0] > _evals[1] else 1
-            varE_mx, varE_mn = _evals[_idmx], _evals[1 - _idmx]
-            # circE = vare_mn / vare_mx  # ratio of eigenvalues
-
-            self.circularity[_i] = circularity
-
-            # add results to tuple with object properties
-            self.clusters = self.clusters + (((x_mean, y_mean), npix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn)),)
-
-        # finally, store properties of all single-pixel objects
-        single_pix_list = self.pixel_list[self.n_clusters]
-        if single_pix_list is not None:
-            self.n_cpixels[self.n_clusters] = len(single_pix_list)
-            self.cluster_energies[self.n_clusters] = f[single_pix_list[:, 0], single_pix_list[:, 1]].sum()
-            for spx in single_pix_list:
-                self.clusters = self.clusters + (((spx[0], spx[1]), 1, f[spx[0], spx[1]], (0, 0), 0, (spx[0], spx[1]), (0, 0)),)
-
+        # write to file if requested
         if self.csvfile is not None:
-            for _xym, _npix, _energy, _var, _angle, _xyEm, _varE in self.clusters:
-                print(
-                    f"{t_frame:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}"
-                    + f", {_var[0]:.2f}, {_var[1]:.2f}, {_angle:.2f}"
-                    + f", {_xyEm[0]:.2f}, {_xyEm[1]:.2f}, {_varE[0]:.3f}, {_varE[1]:.3f}",
-                    file=self.csvfile,
-                )
+            self.write_csv(self.clusters)
 
-        # alternative clustering using sclearn.cluster.DBSCAN (is a bit slower)
-        # _t0 = time.time()
-        # pixel_list = np.argwhere(f > 0)
-        # cluster_result = DBSCAN(eps=1.5, min_samples=2, algorithm="ball_tree").fit(self.pixel_list)
-        # clabels = self.cluster_result.labels_
-        # n_clusters = len(set(self.clabels)) - (1 if -1 in self.clabels else 0)
-        # n_single = len(pixel_list[clabels==-1])
-        # _dt = 1000*(time.time() - _t0)
-
-        # timing
-        # _dtsk = 1000 * (time.time() - _t0)
-        # print(f"skimage: found {self.n_clusters} clusters, time: {_dtsk:.1f}ms")
-
-        # total energy in clusters and unassigned pixels and energy
-        # self.Energy_in_clusters = self.cluster_energies[: self.n_clusters].sum()
-        # self.np_unass = self.n_cpixels[self.n_clusters]
-        # self.E_unass = self.cluster_energies[self.n_clusters]
-
-        return self.n_pixels, self.n_clusters, self.n_cpixels, self.circularity, self.cluster_energies
+        # return summary of clusters in frame
+        cluster_smry = self.cluster_summary(self.clusters, self.n_pixels, self.n_clusters, self.n_single)
+        return cluster_smry
 
     def check(self):
         """check for consistency
@@ -511,27 +586,41 @@ class miniPIXana:
 
         #  - histogram of pixel energies
         self.axh1 = self.fig.add_subplot(gs[1:5, -4:])
-        nbins1 = 65
+        nbins1 = 45
+        min1 = 5
         max1 = 1300
-        be1 = np.linspace(0, max1, nbins1 + 1, endpoint=True)
+        # be1 = np.linspace(min1, max1, nbins1 + 1, endpoint=True)
+        # log scale
+        be1 = np.geomspace(min1, max1, nbins1 + 1, endpoint=True)
         self.bhist1 = bhist(
-            ax=self.axh1, data=([],), binedges=be1, xlabel="pixel energies " + self.unit, ylabel="", yscale="log", labels=None, colors=('r',)
+            ax=self.axh1,
+            data=([],),
+            binedges=be1,
+            xlabel="pixel energies " + self.unit,
+            ylabel="",
+            xscale="log",
+            yscale="log",
+            labels=None,
+            colors=('r',),
         )
 
         # - histogram of cluster energies
         self.axh2 = self.fig.add_subplot(gs[6:10, -4:])
-        nbins2 = 100
+        nbins2 = 50
+        min2 = 5
         max2 = 10000
-        be2 = np.linspace(0, 10000, nbins2 + 1, endpoint=True)
+        # be2 = np.linspace(min2, max2, nbins2 + 1, endpoint=True)
+        be2 = np.geomspace(min2, max2, nbins2 + 1, endpoint=True)
         self.bhist2 = bhist(
             ax=self.axh2,
-            data=([], []),
+            data=([], [], []),
             binedges=be2,
             xlabel="cluster energies " + self.unit,
             ylabel="",
+            xscale="log",
             yscale="log",
-            labels=("linear", "circular"),
-            colors=('yellow', 'cyan'),
+            labels=("linear", "circular", "single"),
+            colors=('yellow', 'cyan', 'red'),
         )
 
         # - scatter plot: cluster energies & sizes
@@ -560,7 +649,7 @@ class miniPIXana:
 
     def anaviz(self, frame2d):
         """analyze frame data and update image and plots"""
-        n_pixels, n_clusters, n_cpixels, circularity, cluster_energies = self.frameAna(frame2d)
+        n_pixels, n_clusters, n_cpixels, circularity, cluster_energies, single_energies = self.frameAna(frame2d)
 
         if n_clusters > 0:
             self.Energy = cluster_energies.sum()
@@ -583,7 +672,7 @@ class miniPIXana:
 
         # update histogram 2 with cluster energies
         if n_clusters > 0:
-            self.bhist2.add((cluster_energies[:n_clusters][is_lin], cluster_energies[:n_clusters][is_cir]))
+            self.bhist2.add((cluster_energies[:n_clusters][is_lin], cluster_energies[:n_clusters][is_cir], single_energies))
 
         # update scatter plot
         xlin = cluster_energies[:n_clusters][is_lin]
@@ -608,7 +697,7 @@ class miniPIXana:
         if self.i_buf < self.n_overlay - 1:
             self.i_buf = self.i_buf + 1
         else:
-            # buffer filled, analyze data
+            # buffer filled, analyze and visualize data
             self.anaviz(self.cimage)
             # reset buffer index
             self.i_buf = 0
@@ -641,12 +730,13 @@ class bhist:
         * bindeges: array of bin edges
         * xlabel: label for x-axis
         * ylabel: label for y axis
-        * yscale: "lin" or "log" scale
+        * xscale: "linear" or "log" x-scale
+        * yscale: "linear" or "log" y-scale
         * labels: labels for classes
         * colors: colors corresponding to labels
     """
 
-    def __init__(self, ax=None, data=None, binedges=None, xlabel="x", ylabel="freqeuency", yscale="log", labels=None, colors=None):
+    def __init__(self, ax=None, data=None, binedges=None, xlabel="x", ylabel="freqeuency", yscale="log", xscale="linear", labels=None, colors=None):
         # ### own implementation of one-dimensional histogram (numpy + pyplot bar) ###
 
         if type(data) != type((1,)):
@@ -674,18 +764,18 @@ class bhist:
         _bc, self.be = np.histogram(data[0], binedges)  # histogram data
         self.bheights.append(_bc)
         self.bcnt = (self.be[:-1] + self.be[1:]) / 2.0
-        self.w = 0.8 * (self.be[1] - self.be[0])
-        self.bars.append(plt.bar(self.bcnt, _bc, align="center", width=self.w, facecolor=colors[0], label=labels[0], edgecolor="grey", alpha=0.75))
+        self.w = 0.8 * (self.be[1:] - self.be[:-1])
+        ec = 'grey'
+        self.bars.append(plt.bar(self.bcnt, _bc, align="center", width=self.w, color=colors[0], label=labels[0], edgecolor=ec, alpha=0.75))
         sum = _bc
 
         # plot other classes
         for _ic in range(1, self.n_classes):
             _bc, _be = np.histogram(data[_ic], binedges)  # histogram data
             self.bheights.append(_bc)
+
             self.bars.append(
-                plt.bar(
-                    self.bcnt, _bc, align="center", width=self.w, facecolor=colors[_ic], label=labels[_ic], edgecolor="grey", alpha=0.75, bottom=sum
-                )
+                plt.bar(self.bcnt, _bc, align="center", width=self.w, color=colors[_ic], label=labels[_ic], edgecolor=ec, alpha=0.75, bottom=sum)
             )
             sum = sum + _bc
 
@@ -693,7 +783,8 @@ class bhist:
         self.ax.set_ylabel(ylabel)
         _mx = max(sum)
         self.maxh = _mx if _mx > 0.0 else 1000
-        self.ax.set_ylim(0.9, self.maxh)
+        self.ax.set_ylim(0.75, self.maxh)
+        self.ax.set_xscale(xscale)
         self.ax.set_yscale(yscale)
         if labels[0] is not None:
             self.ax.legend(loc="upper right")
@@ -856,7 +947,7 @@ class runDAQ:
           graphical display
     """
 
-    def __init__(self, wd_path):
+    def __init__(self, wd_path=None):
         """initialize:
 
         - options from command line arguments
@@ -866,7 +957,8 @@ class runDAQ:
 
         # write to user HOME if no path given
         if wd_path is None:
-            wd_path = os.getenv("HOME")
+            #    wd_path = os.getenv("HOME")
+            wd_path = os.getcwd()
         os.chdir(wd_path)
         self.wd_path = wd_path
 
@@ -1029,4 +1121,4 @@ class runDAQ:
 
 if __name__ == "__main__":  # -  - - - - - - - - - -
     rD = runDAQ()
-    rD.run()
+    rD()
