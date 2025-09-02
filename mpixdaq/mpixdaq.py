@@ -194,7 +194,7 @@ class miniPIXdaq:
                 + f"  c: {c.mean():.3g} +/- {c.std():.2g}"
                 + f"  t: {t.mean():.3g} +/- {t.std():.2g}"
             )
-        else: 
+        else:
             print("   No calibration parameters found on Chip")
 
     def __call__(self):
@@ -568,12 +568,12 @@ class miniPIXana:
         self.axim.set_ylabel("# y             ", loc="top")
         # no default frame around graph
         self.axim.set_frame_on(False)
-        _rect = mpl.patches.Rectangle((0, 0), 255, 255, linewidth=1, edgecolor='grey', facecolor='none')
+        _rect = mpl.patches.Rectangle((0, 0), self.npx, self.npx, linewidth=1, edgecolor='grey', facecolor='none')
         self.axim.add_patch(_rect)
         self.vmin = 0.5
         vmax = 500
         self.img = self.axim.imshow(np.zeros((self.npx, self.npx)), origin="lower", cmap='hot', norm=LogNorm(vmin=self.vmin, vmax=vmax))
-        cbar = self.fig.colorbar(self.img, shrink=0.6, aspect=40, pad=-0.045)
+        cbar = self.fig.colorbar(self.img, shrink=0.6, aspect=40, pad=-0.04)
         self.img.set_clim(vmin=self.vmin, vmax=vmax)
         # cbar.set_label("Energy " + unit, loc="top", labelpad=-5 )
         self.axim.arrow(146, 261.0, 110.0, 0, length_includes_head=True, width=1.5, color="b")
@@ -957,11 +957,10 @@ class runDAQ:
         - graphics display
         """
 
-        # write to user HOME if no path given
+        # write current directory if no path given
         if wd_path is None:
             #    wd_path = os.getenv("HOME")
             wd_path = os.getcwd()
-        os.chdir(wd_path)
         self.wd_path = wd_path
 
         # parse command line arguments
@@ -1018,6 +1017,9 @@ class runDAQ:
                 self.npx = self.daq.npx
                 self.unit = "(keV)" if self.daq.dev.isUsingCalibration() else "ToT (µs)"
         #  end device initialization ---
+
+        # set path to working directory where all output goes
+        os.chdir(self.wd_path)
 
         if self.read_filename is not None:
             # read from file if requested
@@ -1091,7 +1093,7 @@ class runDAQ:
 
                 # write frame to file ?
                 if self.out_filename is not None:
-                    with NpyAppendArray(out_filename) as npa:
+                    with NpyAppendArray(self.out_filename) as npa:
                         npa.append(np.array([frame2d]))
 
                 # real-time analysis and animated visualization
