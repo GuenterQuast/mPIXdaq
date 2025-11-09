@@ -1,7 +1,7 @@
 ## mPIXdaq: Data acquisition for *miniPIX (EDU)* pixel detector 
 ----------------------------------------------------------------  
 
-                                            Vers. 0.9.3, September 2025
+                                            Vers. 0.9.4, November 2025
 
 The [miniPIX EDU](https://advacam.com/camera/minipix-edu) is a camera
 for radiation based on the [Timepix](https://home.cern/tags/timepix) 
@@ -39,7 +39,7 @@ their own studies.
 This code has been tested on *Ubuntu*, *openSuse*, *Fedora*, on
 Windows 64bit with *Python3.7.9* and on *Raspberry Pi* for the 
 32- and 64-bit versions of *OS12*. Other Linux distribution should
-not pose any problem.  
+not pose any unsurmountable problems.  
 On MS Windows, the libraries provided by the vendor only support
 *Python* vers. 3.7.9; such a rather historic version can be set up
 using e.g. the *miniconda* framework. 
@@ -50,8 +50,9 @@ directory in the *pypixet* *Python* interface.
 
 To get started, follow the steps below: 
 
- - Get the code from gitlab @ KIT  
-   ``git clone https://gitlab.kit.edu/Guenter.Quast/mPIXdaq``.
+ - Get the code from gitlab @ KIT or from github  
+   ``git clone https://gitlab.kit.edu/Guenter.Quast/mPIXdaq`` or    
+   ``git clone https://github.com/GuenterQuast/mPIXdaq``.
 
    This repository includes the *Python* code and a minimalistic set
    of libraries provided by ADVACAM. `cd` to the `mPIXdaq` directory
@@ -118,9 +119,13 @@ options:
                         csv file to write cluster data
   -t TIME, --time TIME  run time in seconds
   --circularity_cut CIRCULARITY_CUT
-                        cicrularity cut
+                        cut on cicrularity for alpha detection
+  --flatness_cut FLATNESS_CUT
+                        cut on flatness for alpha detection
   -r READFILE, --readfile READFILE
                         file to read frame data
+  -b BADPIXELS, --badpixels BADPIXELS
+                        file with bad pixels
 ```
 
 The default values are adjusted to situations with low rates, where
@@ -129,6 +134,12 @@ are read. For the graphics display, `overlay = 10` recent frames are
 overlaid, leading to a total integration time of 5 s. 
 These images represent a two-dimensional pixel map with a color code 
 indicating the energy measured in each pixel. 
+
+The miniPIX EDU version, in particular, may suffer from a large number of
+dead or noisy pixels, and therefore they should be masked by providing a file
+with the pixel indices to be ignored. The default file name is *badpixels.txt*
+in the working directory; alternatively a file name may be specified using
+the `-b` or `--badpixels` option. 
 
 Data analysis consists of clustering of pixels in each overlay-frame and
 determination of cluster parameters, like the number of pixels, energy
@@ -146,10 +157,10 @@ circular clusters due to their very high ionization loss in the
 detector material.  
 
 A further, very sensitive variable is the variance of the energy distribution
-in the clusters. For α particles, the distribution peaks at the centre and
+in the clusters. For α particles, this distribution peaks at the centre and
 steeply falls off towards the boundary, leading to a very small variance.
 A small ratio of the variances of the energy distribution and of the area
-covered by pixels ist therefore a very prominent signature of α particles.
+covered by pixels is therefore a very prominent signature of α particles.
 
 Properties of clusters are optionally written to a file in *.csv* format
 for later off-line analysis. A *Jupyter* notebook, 
@@ -165,7 +176,7 @@ time and may take some time on slow computers.
 
 ## Implementation Details
 
-The default data acquisition is based on the function 
+The default data acquisition in class `miniPIXdaq` is based on  
 *doSimpleIntegralAcquisition()* from  the *ADVACAM* *Python* API.
 A fixed number of frames (*acq_counts*) with an adjustable accumulation
 time (*acq_time*) are read from the miniPIX device and added up. 
@@ -202,28 +213,42 @@ for convenience.
 ## Data Analysis
 
 The analysis shown in this example is intentionally very simple and based 
-on standard libraries and functions. Pixels clustering is performed by
-finding connected regions in the pixel image with *scipy.ndimage.label()*.
+on standard libraries and functions.  The class `frameAnalyzer` implements 
+a search for connected pixels and returns a list of tuples with cluster
+ properties. It also contains methods to provide summary of cluster properties, 
+ useful for histogramming, and for writing data to a file in CSV format.  
+Clustering of pixels is performed by finding connected regions in the 
+pixel image with the method *scipy.ndimage.label()*.
 The shape of the clusters is determined from the ratio of the smaller 
 and the larger one of the two eigenvalues of the covariance matrix 
 calculated from the *x* and *y* coordinates of the pixels in a cluster. 
 For circular clusters, as typically produced by α radiation, this ratio 
 is close to one, while it is almost zero for the longer traces from
-β radiation.  
+β radiation. In addition, she shape of the energy distribution is 
+considered, which shows a sharp maximum at the center for α particles but
+is flat otherwise.
 
-The figure below shows the graphical display of the program with a 
-pixel image and the typical distributions of the pixel and cluster 
-energies and the number of pixels per cluster. The source used was a 
-weakly radioactive stone from the Black Forest containing a small amount
-of Uranium and its decay products. The pixel map shown in the figure was 
-sampled over a time of five seconds. The histogram in the lower-right
+The class `miniPIXvis` implements the graphical display. Shown are the
+pixel map with pixel energies encoded as colors on a logarithmic scale,
+and histograms showing the distributions of pixel energies, of cluster
+energies and of cluster energies vs. the number of pixels in the clusters.
+If drawn for different shapes of clusters (either circular or linear)
+and for different energy distributions within the cluster (flat or 
+peaking in the centre) a very good separation of α and β radiation
+can be achieved. 
+
+The figure below shows the graphical display with a pixel image and
+the histograms. The source used was a weakly radioactive stone
+from the Black Forest containing a small amount of Uranium and 
+its decay products. The pixel map shown in the figure was sampled 
+over a time of five seconds. The histogram in the lower-right
 corner shows how well the cluster types discriminate different types
 of radiation: α rays in the green band with relatively low numbers 
 of pixels per cluster, electrons (β) as long tracks with large numbers
 of pixels per cluster and rather low energies. Single pixels not 
 associated to clusters originate from 𝛾 rays. Some of the electron 
 tracks  with typically low energies also stem from photon interactions 
-in the detector material (via the Compton process).
+in the detector material (predominantly via the Compton process).
 
 ![The graphical display of miniPIXdaq](miniPIXdaq.png)
 
