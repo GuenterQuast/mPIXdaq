@@ -315,11 +315,12 @@ class frameAnalyzer:
 
         Returns:
 
-          - pixel_list: list of pixel coordinates for each cluster,
-            single pixels collected in pixel_list[self.n_clusters];
-            number of clusters, n_clusters,  is len(pixel_list) - 1,
-            list of unclustered pixels is pixel_list[n_clusters],
-            the number of single pixels is len(pixel_list[n_clusters]).
+          - pixel_list: list of pixel coordinates for each cluster
+
+            single pixels are collected in last list item (i.e. pixel_list[n_clusters]), where
+            n_clusters, the number of clusters with 2 or more pixels,  is len(pixel_list) - 1;
+            the list of unclustered pixels is pixel_list[n_clusters], and the number of
+            single pixels is len(pixel_list[n_clusters]).
         """
 
         # initialize results lists, separating clusters fom single hits
@@ -569,28 +570,29 @@ class miniPIXvis:
     """display of miniPIX frames and histograms for low-rate scenarios
     where on-line analysis is possible and animated graphs are meaningful
 
-    Animated graph of (overlayed) pixel images and cluster properties
+    Animated graph of (overlayed) pixel images, number of clusters per frame and histograms of cluster properties
     """
 
     def on_mpl_close(self, event):
         """call-back for matplotlib 'close_event'"""
         self.mpl_active = False
 
-    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, acq_time=1.0, badpixels=None):
-        """initialize figure with pixel image, two histograms and a scatter plot
+    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, badpixels=None):
+        """initialize figure with pixel image, rate history and two histograms and a scatter plot
 
         Args:
            - npix: number of pixels per axis (256)
            - nover: number of frames to overlay
            - unit: unit of energy measurement ("keV" or "µs ToT")
            - circ: circularity of "round" clusters (0. - 1.)
+           - flat: flatness of enery distrbituion of pixels in clusters (0. - 1.)
            - acq_time: accumulation time per read-out frame
         """
 
         self.npx = npix
         self.n_overlay = nover
         self.circularity_cut = circ
-        self.flatness_cut = 0.4
+        self.flatness_cut = flat
         self.unit = unit
         self.acq_time = acq_time
 
@@ -619,16 +621,19 @@ class miniPIXvis:
         self.single_energies = np.array([])
 
         # - prepare a figure with subplots
-        self.fig = plt.figure('PIX data', figsize=(11.5, 8.5), facecolor="#1f1f1f")
+        self.fig = plt.figure('PIX data', figsize=(12.0, 8.5), facecolor="#1f1f1f")
         self.fig.suptitle("miniPiX Data Acquisition and Analysis", size="xx-large", color="cornsilk")
+        self.fig.subplots_adjust(left=0.05, bottom=0.03, right=0.99, top=0.99, wspace=0.30, hspace=0.1)
+        nrows = 16
+        col1, col2, col3 = 20, 24, 30
+        ncols = col3 + 1
+        gs = self.fig.add_gridspec(nrows=nrows, ncols=ncols)
+        plt.tight_layout()
         self.fig.canvas.mpl_connect('close_event', self.on_mpl_close)
         self.mpl_active = True
-        self.fig.subplots_adjust(left=0.05, bottom=0.03, right=0.97, top=0.99, wspace=0.0, hspace=0.1)
-        plt.tight_layout()
-        gs = self.fig.add_gridspec(nrows=16, ncols=16)
 
-        # - - 2d-display for pixel map
-        #  hanling of bad pixels
+        # - - 2D display for pixel map
+        #  bad-pixel map for hanling of bad pixels
         if badpixels is None:
             self.badpixel_map = None
         else:  # create bad-pixel map as masked array
@@ -636,35 +641,64 @@ class miniPIXvis:
             bp[badpixels] = 1.0
             badpixel_map = np.ma.masked_where(bp == 1, bp).reshape((self.npx, self.npx))
             # badpixel_map = bp.reshape((self.npx, self.npx))
-
-        self.axim = self.fig.add_subplot(gs[:, :-4])
-        self.axim.set_title("Pixel Energy Map " + self.unit, y=0.96, size="x-large")
+        # pixel image
+        self.axim = self.fig.add_subplot(gs[:, :col1])
+        self.axim.set_title("Pixel Energy Map " + self.unit, y=0.975, size="x-large")
         self.axim.set_xlabel("# x        ", loc="right")
         self.axim.set_ylabel("# y             ", loc="top")
-        # no default frame around graph
+        # no default frame around graph, but show detector boundary
         self.axim.set_frame_on(False)
-        _rect = mpl.patches.Rectangle((0, 0), self.npx, self.npx, linewidth=1, edgecolor='gray', facecolor='none')
-        self.axim.add_patch(_rect)
-        self.vmin = 0.5
-        vmax = 500
+
         if badpixels is not None:
             _ = self.axim.imshow(badpixel_map, origin="lower", cmap='gray', vmax=10.0)
+        self.vmin, vmax = 0.5, 500
         self.img = self.axim.imshow(np.zeros((self.npx, self.npx)), origin="lower", cmap='hot', norm=LogNorm(vmin=self.vmin, vmax=vmax))
-        cbar = self.fig.colorbar(self.img, shrink=0.6, aspect=40, pad=-0.04)
+        cbar = self.fig.colorbar(self.img, shrink=0.6, aspect=40, pad=-0.0375)
         self.img.set_clim(vmin=self.vmin, vmax=vmax)
         # cbar.set_label("Energy " + unit, loc="top", labelpad=-5 )
-        self.axim.arrow(146, 261.0, 110.0, 0, length_includes_head=True, width=1.5, color="b")
-        self.axim.arrow(110, 261.0, -110.0, 0, length_includes_head=True, width=1.5, color="b")
-        self.axim.text(115.0, 259, "14 mm")
         if self.acq_time is not None and self.acq_time > 0.0:
             txt_overlay = f"integration time {acq_time * nover:.1f} s"
         else:
-            txt_overlay = f"sum of {int(self.n_overlay)} frames"
-        self.axim.text(0.05, -0.055, txt_overlay, transform=self.axim.transAxes, color="royalblue")
-        self.im_text = self.axim.text(0.075, -0.08, "#", transform=self.axim.transAxes, color="r", alpha=0.75)
+            txt_overlay = f"overlay of {int(self.n_overlay)} frames"
+        self.axim.text(0.01, -0.06, txt_overlay, transform=self.axim.transAxes, color="royalblue")
+        self.im_text = self.axim.text(0.02, -0.085, "#", transform=self.axim.transAxes, color="r", alpha=0.75)
+        # detector geometry
+        col_geom = "gray"
+        _rect = mpl.patches.Rectangle((0, 0), self.npx, self.npx, linewidth=1, edgecolor=col_geom, facecolor='none')
+        self.axim.add_patch(_rect)
+        # blue arrow showing detector dimension in mm
+        self.axim.arrow(146, 261.0, 110.0, 0, length_includes_head=True, width=1.5, color=col_geom)
+        self.axim.arrow(110, 261.0, -110.0, 0, length_includes_head=True, width=1.5, color=col_geom)
+        self.axim.text(115.0, 259, "14 mm")
+        # 2nd x-axis in mm
+        pitch = 0.055  # pixel size
+        px2x = lambda x: x * pitch
+        x2px = lambda x: x / pitch
+        axim_x2 = self.axim.secondary_xaxis(0.935, functions=(px2x, x2px))
+        axim_x2.set_frame_on(False)
+        axim_x2.set_xlabel('Position [mm]', loc='right', color=col_geom)
+        axim_x2.set_xlim((0.0, 14.08))
+        axim_x2.tick_params(colors=col_geom)
+
+        # a (vertical) rate display
+        self.axRate = self.fig.add_subplot(gs[2 : nrows - 1, col1 : col2 - 1])
+        pos = self.axRate.get_position()
+        self.axRate.set_position([0.985 * pos.x0, pos.y0, pos.width, pos.height])
+        self.axRate.xaxis.set_label_position('top')
+        # self.axRate.set_ylabel('History [frame #]', rotation=-90, labelpad=15.0)
+        self.axRate.set_xlabel('objects/frame')
+        self.axRate.grid(linestyle='dotted', which='both')
+        self.num_history_points = 300
+        self.axRate.set_ylim(-self.num_history_points, 0.0)
+        self.hrates = self.num_history_points * [None]
+        _yplt = np.linspace(-self.num_history_points, 0.0, self.num_history_points)
+        (self.line_rate,) = self.axRate.plot(self.hrates, _yplt, '.--', lw=1, markersize=4, color="#F0F0FC", mec="orange")
+        self.line_avrate = self.axRate.axvline(0.0, linestyle='--', lw=1, color="red")
+        self.rate_mx = 5
+        self.axRate.set_xlim(-0.25, self.rate_mx)
 
         #  - histogram of pixel energies
-        self.axh1 = self.fig.add_subplot(gs[1:5, -4:])
+        self.axh1 = self.fig.add_subplot(gs[1:5, col2:])
         nbins1 = 45
         min1 = 5
         max1 = 1300
@@ -684,10 +718,10 @@ class miniPIXvis:
         )
 
         # - histogram of cluster energies
-        self.axh2 = self.fig.add_subplot(gs[6:10, -4:])
+        self.axh2 = self.fig.add_subplot(gs[6:10, col2:])
         nbins2 = 50
         min2 = 5  # 5keV
-        max2 = 15000  # 15 MeV
+        max2 = 11999  # 12.5 MeV
         # be2 = np.linspace(min2, max2, nbins2 + 1, endpoint=True)
         be2 = np.geomspace(min2, max2, nbins2 + 1, endpoint=True)
         self.bhist2 = bhist(
@@ -703,9 +737,9 @@ class miniPIXvis:
         )
 
         # - scatter plot: cluster energies & sizes
-        self.ax3 = self.fig.add_subplot(gs[11:15, -4:])
-        mxx = 10000
-        bex = np.linspace(0.0, mxx, 250, endpoint=True)
+        self.ax3 = self.fig.add_subplot(gs[11:15, col2:])
+        mxx = 11999
+        bex = np.linspace(0.0, mxx, 300, endpoint=True)
         mxy = 55
         bey = np.linspace(0.0, mxy, mxy, endpoint=True)
         # initialize for 3 classes of ([x],[y]) pairs
@@ -770,10 +804,9 @@ class miniPIXvis:
         self.scpl.add([(xlin, ylin), (xcir, ycir), ([self.E_unass], [self.np_unass])])
 
     def __call__(self, frame2d, cluster_summary, dt_alive):
-        """update cumulative pixel image, analyze data and
-        update histograms, scatter plot and status text
+        """update cumulative pixel image and rate, analyze data
+        and update histograms, scatter plot and status text
         """
-        self.dt_alive = dt_alive
         self.i_frame += 1
         # subtract oldest frame ...
         self.cimage -= self.framebuf[self.i_buf]
@@ -784,12 +817,28 @@ class miniPIXvis:
         # add resp. concatenate information on cluster properties
         if cluster_summary is not None:
             n_clusters, n_cpixels, circularity, flatness, cluster_energies, single_energies = cluster_summary
+            n_objects = n_clusters + n_cpixels[n_clusters]
             self.n_clusters += n_clusters
             self.n_cpixels = np.concatenate((self.n_cpixels, n_cpixels))
             self.circularity = np.concatenate((self.circularity, circularity))
             self.flatness = np.concatenate((self.flatness, flatness))
             self.cluster_energies = np.concatenate((self.cluster_energies, cluster_energies))
             self.single_energies = np.concatenate((self.single_energies, single_energies))
+        else:
+            n_objects = 0
+            n_clusters = 0
+
+        # update rate plot
+        if n_objects > self.rate_mx:
+            self.rate_mx = n_objects
+            self.axRate.set_xlim(0.25, 1.05 * self.rate_mx)
+        self.hrates[(self.i_frame - 1) % self.num_history_points] = np.float32(n_objects)
+        k = self.i_frame % self.num_history_points
+        self.line_rate.set_xdata(np.concatenate((self.hrates[k + 1 :], self.hrates[: k + 1])))
+        # self.axRate.relim()
+        # self.axRate.autoscale_view()
+        _n = min(self.num_history_points, self.i_frame)
+        self.line_avrate.set_xdata([np.asarray(self.hrates)[:_n].mean()])
 
         if self.i_buf < self.n_overlay - 1:
             self.i_buf += 1
@@ -809,7 +858,7 @@ class miniPIXvis:
         dt_active = time.time() - self.t_start
         # update, redraw and show all subplots in figure
         if dt_active - self.dt_last_plot > 0.08:  # limit number of graphics updates
-            dead_time_fraction = 1.0 - dt_alive / dt_active
+            # dead_time_fraction = 1.0 - dt_alive / dt_active
             status = (
                 f"#{self.i_frame}   active {dt_active:.0f}s   alive {dt_alive:.0f}s "
                 + f"  clusters = {self.N_clusters:.0f} / {self.Energy:.0f}keV "
@@ -1008,7 +1057,7 @@ class scatterplot:
             _xidx, _yidx = np.nonzero(self.H2d[_ic])
             _x = self.bcntx[_xidx]
             _y = self.bcnty[_yidx]
-            (_gr,) = ax.plot(_x, _y, label=labels[_ic], color=colors[_ic], marker='.', markersize=1, ls='', alpha=0.75)
+            (_gr,) = ax.plot(_x, _y, label=labels[_ic], color=colors[_ic], marker='o', markersize=0.5, ls='', alpha=0.75)
             self.gr.append(_gr)
         self.ax.set_xlim(self.bex[0], self.bex[-1])
         self.ax.set_ylim(self.bey[0], self.bey[-1])
@@ -1066,14 +1115,14 @@ class runDAQ:
         self.wd_path = wd_path
 
         # parse command line arguments
-        parser = argparse.ArgumentParser(description="read, analyze and display data from miniPIX device")
+        parser = argparse.ArgumentParser(description="read, analyze, display and histogram data from miniPIX device")
         parser.add_argument('-v', '--verbosity', type=int, default=1, help='verbosity level (1)')
         parser.add_argument('-o', '--overlay', type=int, default=10, help='number of frames to overlay in graph (10)')
         parser.add_argument('-a', '--acq_time', type=float, default=0.1, help='acquisition time/frame (0.1)')
         parser.add_argument('-c', '--acq_count', type=int, default=5, help='number of frames to add (5)')
         parser.add_argument('-f', '--file', type=str, default='', help='file to store frame data')
         parser.add_argument('-w', '--writefile', type=str, default='', help='csv file to write cluster data')
-        parser.add_argument('-t', '--time', type=int, default=36000, help='run time in seconds')
+        parser.add_argument('-t', '--time', type=int, default=36000, help='run time in seconds (36000)')
         parser.add_argument('--circularity_cut', type=float, default=0.5, help='cut on cicrularity for alpha detetion')
         parser.add_argument('--flatness_cut', type=float, default=0.4, help='cut on flatness for alpha detection')
 
@@ -1151,7 +1200,7 @@ class runDAQ:
                 print("*==* data from file " + self.read_filename)
             suffix = pathlib.Path(self.read_filename).suffix
             if suffix == ".gz":
-                f = gzip.GzipFile(self.read_filename)
+                f = gzip.GzipFile(self.read_filename, mode='r')
                 self.fdata = np.load(f)
             elif suffix == ".npy":
                 self.fdata = np.load(self.read_filename, mmap_mode="r")
@@ -1215,9 +1264,10 @@ class runDAQ:
             Thread(target=self.daq, daemon=True).start()
 
         # start daq loop
+        t_start = time.time()
         print("\n" + 15 * ' ' + "\033[36m type 'E<ret>' or close graphics window to end" + "\033[31m", end='\r')
         try:
-            while dt_active < self.run_time and self.mpixvis.mpl_active and self.ACTIVE:
+            while (dt_active < self.run_time) and self.mpixvis.mpl_active and self.ACTIVE:
                 if self.read_filename is None:
                     _idx = self.daq.dataQ.get()
                     # data as 2d pixel array
@@ -1227,6 +1277,7 @@ class runDAQ:
                 else:  # from file
                     i_frame += 1
                     if i_frame > self.n_frames_in_file:
+                        print("\033[36m\n" + 20 * ' ' + "'end-of-file - type <ret> to terminate")
                         break
                     frame2d = self.fdata[i_frame - 1]
                     ##!time.sleep(1.0)
@@ -1246,35 +1297,36 @@ class runDAQ:
                 cluster_summary = frameAnalyzer.get_cluster_summary(pixel_clusters)
                 self.mpixvis(frame2d, cluster_summary, dt_alive)
 
-                # heart-beat for console
-                print(f"  #{i_frame}", end="\r")
-
                 if not self.kbdQ.empty():
-                    cmd = self.kbdQ.get()
-                    if cmd == 'E':
+                    if self.kbdQ.get() == 'E':
                         self.ACTIVE = False
-                        if self.read_filename is None:
-                            self.daq.cmdQ.put("e")
-                        # self.mpixvis.mpl_active = False
-                        print("\033[36m\n" + 20 * ' ' + "'E'nd command received - type <ret> to terminate")
+                #    # heart-beat for console
+                dt_active = time.time() - t_start
+                print(f"  #{i_frame}  {dt_active:.0f}s", end="\r")
 
         except KeyboardInterrupt:
-            self.ACTIVE = False
+            print("\n keyboard interrupt ")
         except Exception as e:
-            print("Excpetion in daq loop: ", str(e))
+            print("\n excpetion in daq loop: ", str(e))
 
         finally:
+            # end daq loop, print reason for end and clean up
+            if not self.ACTIVE:
+                print("\033[36m\n" + 20 * ' ' + "'E'nd command received", end='')
+            elif not self.mpixvis.mpl_active:
+                print("\033[36m\n" + 20 * ' ' + " Graphics window closed", end='')
+            elif dt_active > self.run_time:
+                print("\033[36m\n" + 20 * ' ' + f"end after {dt_active:.1f} s", end='')
+
             self.ACTIVE = False
-            # end daq loop
+            if self.read_filename is None:
+                self.daq.cmdQ.put("e")
             if self.csvfile is not None:
                 self.csvfile.flush()
                 self.csvfile.close()
             if self.read_filename is None:
-                self.daq.cmdQ.put("e")
-            if not self.mpixvis.mpl_active:
-                print("\33[0m" + 25 * ' ' + " Graphics window closed, ending" + 20 * ' ' + "\n")
-            if self.read_filename is None:
                 pypixet.exit()
+            print(10 * ' ' + "  - type <ret> to terminate ->> ", end='')
 
 
 if __name__ == "__main__":  # -  - - - - - - - - - -
