@@ -19,6 +19,25 @@ This example is meant as a starting point for use of the miniPIX in physics lab 
 where transparent insights concerning the input data and subsequent analysis steps are
 key learning objectives.
 
+
+LICENSE
+
+    Data acquisition, visualization and analysis for the miniPIX (EDU) device by ADVACAM
+    Copyright (C) 2026, Günter Quast
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """
 
 import argparse
@@ -289,39 +308,6 @@ class frameAnalyzer:
         self.cluster_pxl_lst = []  # result of find_connected()
         self.cluster_summary = None  # result of static method get_cluster_summary(pixel_clusters)
 
-    def covmat_2d(self, x, y, vals):
-        """Covariance matrix of a sampled 2d distribution
-
-        Args:
-          - x:  x-index _ix of array vals
-          - y:  y-index _iy of array vals
-          - vals: 2d array vals[_ix, _iy]
-
-        Returns:
-          mean: mean_x and mean_y of distribution
-          covmat: covariance matrix of distribution
-
-        (this is probably not the most efficient implementation ...)
-        """
-
-        xy_x, xy_y = np.meshgrid(x, y)
-        _sum = vals[xy_x, xy_y].sum()
-        _sumx = np.matmul(vals[xy_x, xy_y], x).sum()
-        _sumx2 = np.matmul(vals[xy_x, xy_y], x * x).sum()
-        _sumy = np.matmul(y, vals[xy_x, xy_y]).sum()
-        _sumy2 = np.matmul(y * y, vals[xy_x, xy_y]).sum()
-        _sumxy = np.matmul(y, np.matmul(vals[xy_x, xy_y], x))
-
-        meanx = _sumx / _sum
-        varx = _sumx2 / _sum - meanx * meanx
-        meany = _sumy / _sum
-        vary = _sumy2 / _sum - meany * meany
-        cov = _sumxy / _sum - meanx * meany
-        #
-        mean = np.array([meanx, meany])
-        covmat = np.array([[varx, cov], [cov, vary]])
-        return (mean, covmat)
-
     def find_connected(self, f):
         """find connected areas in pixel image using label() from scipy.ndimage
 
@@ -386,7 +372,7 @@ class frameAnalyzer:
             - total energy of cluster,
             - eigenvalues of covariance matrix and orientation (angle in range [-pi/2, pi/2])
             - mean x and y of energy distribution
-            - minimal and maximal eigenvalues of the covariance matrix of the energy distribution:
+            - minimal and maximal eigenvalues of the covariance matrix of the energy distribution
 
         Args:
 
@@ -401,15 +387,18 @@ class frameAnalyzer:
 
         npix = len(pl)
         if npix > 1:
+            _x = pl[:, 0]
+            _y = pl[:, 1]
+            _v = f[_x, _y]
             # energy in cluster
-            energy = f[pl[:, 0], pl[:, 1]].sum()
+            energy = _v.sum()
             #  - mean values of x and y and covariance matrix of pixel area
-            x_mean = pl[:, 0].mean(dtype=np.float32)
-            y_mean = pl[:, 1].mean(dtype=np.float32)
+            x_mean = _x.mean(dtype=np.float32)
+            y_mean = _y.mean(dtype=np.float32)
 
             # analyze cluster shape
             # - covariance matrix of cluster area
-            _evals, _evecs = np.linalg.eigh(np.cov(pl[:, 0], pl[:, 1], dtype=np.float32))
+            _evals, _evecs = np.linalg.eigh(np.cov(_x, _y, ddof=0, dtype=np.float32))
             _idmx = 0 if _evals[0] > _evals[1] else 1
             var_mx, var_mn = _evals[_idmx], _evals[1 - _idmx]
             # orientation of cluster
@@ -418,9 +407,10 @@ class frameAnalyzer:
                 angle -= np.pi
             elif angle < -np.pi / 2.0:
                 angle += np.pi
-
             # - covariance matrix of energy distribution
-            (xEm, yEm), covmat = self.covmat_2d(pl[:, 0], pl[:, 1], f)
+            xEm = np.average(_x, weights=_v)
+            yEm = np.average(_y, weights=_v)
+            covmat = np.cov(_x, _y, aweights=_v, ddof=0, dtype=np.float32)
             # calculate eigenvalues and orientation
             _evals, _evecs = np.linalg.eigh(covmat)
             _idmx = 0 if _evals[0] > _evals[1] else 1
@@ -533,10 +523,11 @@ class frameAnalyzer:
             eigenvalues of the covariance matrix of the energy distribution. The format is:
             ( (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
 
-          - self.cluster_pxl_lst is a list of dimension n_clusters + 1 and contains the pixel indices
-            contributing to each of the clusters. self.cluster_pxl_lst[-1] contains the list of single pixels
+          - self.cluster_pxl_lst is a list of dimension n_clusters + 1 and contains the pixel
+            indices contributing to each of the clusters. self.cluster_pxl_lst[-1] contains
+            the list of single pixels
 
-        A static method, get_cluster_summary(pixel_clusters), provides summary infomation
+        A static method, get_cluster_summary(pixel_clusters), provides summary information
 
           - n_pixels: number of pixels with energy > 0
           - n_clusters: number of clusters  with >= 2 pixels
@@ -588,7 +579,8 @@ class miniPIXvis:
     """display of miniPIX frames and histograms for low-rate scenarios
     where on-line analysis is possible and animated graphs are meaningful
 
-    Animated graph of (overlayed) pixel images, number of clusters per frame and histograms of cluster properties
+    Animated graph of (overlayed) pixel images, number of clusters per frame
+    and histograms of cluster properties
     """
 
     def on_mpl_close(self, event):
@@ -603,7 +595,7 @@ class miniPIXvis:
            - nover: number of frames to overlay
            - unit: unit of energy measurement ("keV" or "µs ToT")
            - circ: circularity of "round" clusters (0. - 1.)
-           - flat: flatness of enery distrbituion of pixels in clusters (0. - 1.)
+           - flat: flatness of energy distribution of pixels in clusters (0. - 1.)
            - acq_time: accumulation time per read-out frame
         """
 
@@ -884,9 +876,10 @@ class miniPIXvis:
             )
             self.img.set(data=self.cimage)
             self.im_text.set_text(status)
-            # self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
-            self.fig.canvas.update()
-            self.fig.canvas.flush_events()
+            self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
+            # the following code for re-drawing does not work with TkAgg
+            # self.fig.canvas.update()
+            # self.fig.canvas.flush_events()
             self.dt_last_plot = dt_active
 
 
@@ -1176,12 +1169,9 @@ class runDAQ:
         badpixel_list = None
         if self.fname_badpixels == '':
             fname = "badpixels.txt"  # check default bad-pixel file
-            if self.read_filename is None:
-                try:
-                    badpixel_list = np.loadtxt(fname, dtype=np.int32).tolist()
-                    print("*==* list of bad pixels from file ", fname)
-                except FileNotFoundError:
-                    pass
+            if self.read_filename is None and os.path.exists(fname):
+                badpixel_list = np.loadtxt(fname, dtype=np.int32).tolist()
+                print("*==* list of bad pixels from file ", fname)
         else:
             badpixel_list = np.loadtxt(self.fname_badpixels, dtype=np.int32).tolist()
             print("*==* list of bad pixels from file ", self.fname_badpixels)
@@ -1371,10 +1361,7 @@ class runDAQ:
                     else:
                         # frame mode
                         frame2d = self.fdata[i_frame - 1]
-                        # !!! for test of file-I/O from old data format
                         frame = np.int32(frame2d.reshape(self.npx * self.npx))
-                        # !!!
-                        ##!time.sleep(1.0)
                     time.sleep(0.2)
 
                 if self.out_file_yml is not None:
