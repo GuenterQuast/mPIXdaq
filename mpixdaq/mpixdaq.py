@@ -4,7 +4,7 @@
 Code for reading data from device taken from examples provided by the manufacturer,
 see https://wiki.advacam.cz/wiki/Python_API
 
-This code uses standard libraries
+This code depends on standard libraries from Python's scientific ecosystem
 
   - numpy
   - matplotlib,
@@ -13,17 +13,17 @@ This code uses standard libraries
   - numpy.linalg.eig
 
 to display the pixel energy map, to cluster pixels and to determine
-the cluster shapes energies.
+luster shapes and energies.
 
 This example is meant as a starting point for use of the miniPIX in physics lab courses,
-where transparent insights concerning the input data and subsequent analysis steps are
+where transparent insights concerning the sensor data and subsequent analysis steps are
 key learning objectives.
 
 
 LICENSE
 
     Data acquisition, visualization and analysis for the miniPIX (EDU) device by ADVACAM
-    Copyright (C) 2026, Günter Quast
+    Copyright (C) 2025, Günter Quast
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -50,7 +50,7 @@ import zipfile
 import gzip
 import numpy as np
 from queue import Queue
-from threading import Thread
+from threading import Thread, Event
 from scipy import ndimage
 
 import matplotlib as mpl
@@ -85,7 +85,7 @@ def import_pixet():
         exit(" !!! pypixet not available for architecture " + mach + arch[0])
 
 
-# function for conditional import from npy_append_array !!!
+# function for conditional import from npy_append_array
 def import_npy_append_array():
     global NpyAppendArray
     from npy_append_array import NpyAppendArray
@@ -95,11 +95,31 @@ def import_npy_append_array():
 #  main functions and classes - - - - -
 #
 
+
+class mpixControl:
+    "Provides Queues and Events to control threads"
+
+    mpixActive = Event()  # mPIX daq active
+    endEvent = Event()  # end signal for all processes
+    mplActive = Event()  # set while interactive plotting is active
+    kbdQ = Queue()  #  keyboard input
+
+    @staticmethod
+    def keyboard_input():
+        """Read keyboard input and send to Queue, running as background thread to avoid blocking"""
+        while mpixControl.mpixActive.is_set():
+            mpixControl.kbdQ.put(input())
+
+    def __init__(self):
+        # background task to check for keyboard input
+        self.kbdthread = Thread(name="kbdInput", target=mpixControl.keyboard_input).start()
+
+
 # - handling the miniPIX device
 
 
 class miniPIXdaq:
-    """Initialize, readout miniPIX device and store data
+    """Initialize and retrieve data fom miniPIX device
 
     After initialization, data from the device is stored in a
     ring buffer and the current buffer index is sent to the
@@ -111,10 +131,9 @@ class miniPIXdaq:
       - ac_count: number of frames to overlay
       - ac_time: acquisition time
 
-    Queues for communication and synchronization
+    Queue for communication and synchronization
 
       - dataQ:  Queue to transfer data
-      - cmsQ: command Queue
 
     Data structure:
 
@@ -177,11 +196,9 @@ class miniPIXdaq:
         self.fBuffer = np.zeros((self.Nbuf, self.npx * self.npx), dtype=np.float32)
         self._w_idx = 0
 
-        # Queues for communication and synchronization
+        # Queue for synchronization & data transfer from buffer
         #    1. a Queue with less slots than buffers to enforce blocking if no buffer space left
         self.dataQ = Queue(self.Nbuf - 2)
-        #    2. a Queue to terminate the process
-        self.cmdQ = Queue(1)
 
     def device_info(self):
         pars = self.dev.parameters()
@@ -228,7 +245,7 @@ class miniPIXdaq:
         """Read *ac_count* frames with *ac_time* accumulation time each and add all up;
         return pointer to buffer data via Queue
         """
-        while self.cmdQ.empty():
+        while not mpixControl.endEvent.is_set():
             rc = self.dev.doSimpleIntegralAcquisition(self.ac_count, self.ac_time, self.pixet.PX_FTYPE_AUTODETECT, "")
             if rc != 0:
                 print("!!! miniPIX Acquisition error, return code ", rc)
@@ -585,7 +602,7 @@ class miniPIXvis:
 
     def on_mpl_close(self, event):
         """call-back for matplotlib 'close_event'"""
-        self.mpl_active = False
+        mpixControl.mplActive.clear()
 
     def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, badpixels=None):
         """initialize figure with pixel image, rate history and two histograms and a scatter plot
@@ -599,7 +616,14 @@ class miniPIXvis:
            - acq_time: accumulation time per read-out frame
         """
 
+        # sensor properties
         self.npx = npix
+        pitch = 0.055  # pixel size in mm
+        size = pitch * self.npx
+        # functions for transformations pixel number n <-> position x
+        px2x = lambda n: n * pitch
+        x2px = lambda x: x / pitch
+
         self.n_overlay = nover
         self.circularity_cut = circ
         self.flatness_cut = flat
@@ -640,10 +664,10 @@ class miniPIXvis:
         gs = self.fig.add_gridspec(nrows=nrows, ncols=ncols)
         plt.tight_layout()
         self.fig.canvas.mpl_connect('close_event', self.on_mpl_close)
-        self.mpl_active = True
+        mpixControl.mplActive.set()
 
-        # - - 2D display for pixel map
-        #  bad-pixel map for hanling of bad pixels
+        # - 2d display for pixel map
+        #  bad-pixel map for handling of bad pixels
         if badpixels is None:
             self.badpixel_map = None
         else:  # create bad-pixel map as masked array
@@ -651,14 +675,12 @@ class miniPIXvis:
             bp[badpixels] = 1.0
             badpixel_map = np.ma.masked_where(bp == 1, bp).reshape((self.npx, self.npx))
             # badpixel_map = bp.reshape((self.npx, self.npx))
-        # pixel image
+        #  pixel image
         self.axim = self.fig.add_subplot(gs[:, :col1])
         self.axim.set_title("Pixel Energy Map " + self.unit, y=0.975, size="x-large")
         self.axim.set_xlabel("# x        ", loc="right")
         self.axim.set_ylabel("# y             ", loc="top")
-        # no default frame around graph, but show detector boundary
-        self.axim.set_frame_on(False)
-
+        self.axim.set_frame_on(False)  # no default frame around graph
         if badpixels is not None:
             _ = self.axim.imshow(badpixel_map, origin="lower", cmap='gray', vmax=10.0)
         self.vmin, vmax = 0.5, 500
@@ -671,25 +693,22 @@ class miniPIXvis:
             txt_overlay = txt_overlay + f", acquisition time {self.acq_time} s per frame"
         self.axim.text(0.01, -0.06, txt_overlay, transform=self.axim.transAxes, color="royalblue")
         self.im_text = self.axim.text(0.02, -0.085, "#", transform=self.axim.transAxes, color="r", alpha=0.75)
-        # detector geometry
+        #  show detector geometry
         col_geom = "gray"
         _rect = mpl.patches.Rectangle((0, 0), self.npx, self.npx, linewidth=1, edgecolor=col_geom, facecolor='none')
         self.axim.add_patch(_rect)
-        # blue arrow showing detector dimension in mm
+        #  show detector dimension in mm
         self.axim.arrow(146, 261.0, 110.0, 0, length_includes_head=True, width=1.5, color=col_geom)
         self.axim.arrow(110, 261.0, -110.0, 0, length_includes_head=True, width=1.5, color=col_geom)
-        self.axim.text(115.0, 259, "14 mm")
-        # 2nd x-axis in mm
-        pitch = 0.055  # pixel size
-        px2x = lambda x: x * pitch
-        x2px = lambda x: x / pitch
+        self.axim.text(113.0, 259, f"{size:.2f} mm")
+        #    2nd x-axis in mm
         axim_x2 = self.axim.secondary_xaxis(0.935, functions=(px2x, x2px))
         axim_x2.set_frame_on(False)
         axim_x2.set_xlabel('Position [mm]', loc='right', color=col_geom)
-        axim_x2.set_xlim((0.0, 14.08))
+        axim_x2.set_xlim((0.0, size))
         axim_x2.tick_params(colors=col_geom)
 
-        # a (vertical) rate display
+        # - a (vertical) rate display
         self.axRate = self.fig.add_subplot(gs[2 : nrows - 1, col1 : col2 - 1])
         pos = self.axRate.get_position()
         self.axRate.set_position([0.985 * pos.x0, pos.y0, pos.width, pos.height])
@@ -1269,7 +1288,7 @@ class runDAQ:
             if self.verbosity > 0:
                 print(f" found {self.n_frames_in_file} pixel frames in file")
 
-        # cluster data from processed frames to disk
+        # fitl to save cluster data from processed frames
         self.csvfile = None
         if self.csv_filename is not None:
             fn = self.csv_filename + ".csv"
@@ -1279,7 +1298,7 @@ class runDAQ:
         # set-up frame analyzer
         self.frameAna = frameAnalyzer(csv=self.csvfile)
 
-        # output frame data to disk
+        # file for raw frame data
         self.out_file_yml = None
         self.out_file_npy = None
         if self.out_filename is not None:
@@ -1301,7 +1320,7 @@ class runDAQ:
             if self.verbosity > 0:
                 print("*==* writing raw frames to file " + self.out_filename)
 
-        # finally, initialize visualizer
+        # initialize visualizer
         self.mpixvis = miniPIXvis(
             npix=self.npx,
             nover=self.n_overlay,
@@ -1311,18 +1330,13 @@ class runDAQ:
             badpixels=badpixel_list,
         )
 
-        # keyboard control via thread
-        self.ACTIVE = True
-        self.kbdQ = Queue()  # Queue for command input from keyboard
-        self.kbdthread = Thread(name="kbdInput", target=self.keyboard_input, args=(self.kbdQ,)).start()
-
-    def keyboard_input(self, cmd_queue):
-        """Read keyboard input and send to Queue, runing as background-thread to avoid blocking"""
-        while self.ACTIVE:
-            cmd_queue.put(input())
-
     def __call__(self):
         """run daq loop"""
+
+        # set flag indicating that runDAQ is in active state
+        mpixControl.mpixActive.set()
+
+        _ = mpixControl()
 
         # set up daq
         dt_alive = 0.0
@@ -1338,7 +1352,7 @@ class runDAQ:
         t_start = time.time()
         print("\n" + 15 * ' ' + "\033[36m type 'E<ret>' or close graphics window to end" + "\033[31m", end='\r')
         try:
-            while (dt_active < self.run_time) and self.mpixvis.mpl_active and self.ACTIVE:
+            while (dt_active < self.run_time) and mpixControl.mplActive.is_set() and mpixControl.mpixActive.is_set():
                 if self.read_filename is None:
                     _idx = self.daq.dataQ.get()
                     # data as 2d pixel array
@@ -1384,9 +1398,9 @@ class runDAQ:
                 cluster_summary = frameAnalyzer.get_cluster_summary(pixel_clusters)
                 self.mpixvis(frame2d, cluster_summary, dt_alive)
 
-                if not self.kbdQ.empty():
-                    if self.kbdQ.get() == 'E':
-                        self.ACTIVE = False
+                if not mpixControl.kbdQ.empty():
+                    if mpixControl.kbdQ.get() == 'E':
+                        mpixControl.mpixActive.clear()
                 #    # heart-beat for console
                 dt_active = time.time() - t_start
                 print(f"  #{i_frame}  {dt_active:.0f}s", end="\r")
@@ -1398,16 +1412,16 @@ class runDAQ:
 
         finally:
             # end daq loop, print reason for end and clean up
-            if not self.ACTIVE:
+            if not mpixControl.mpixActive.is_set():
                 print("\033[36m\n" + 20 * ' ' + "'E'nd command received", end='')
-            elif not self.mpixvis.mpl_active:
+            elif not mpixControl.mplActive.is_set():
                 print("\033[36m\n" + 20 * ' ' + " Graphics window closed", end='')
             elif dt_active > self.run_time:
                 print("\033[36m\n" + 20 * ' ' + f"end after {dt_active:.1f} s", end='')
 
-            self.ACTIVE = False
+            mpixControl.mpixActive.clear()
             if self.read_filename is None:
-                self.daq.cmdQ.put("e")
+                mpixControl.endEvent.set()
             if self.out_file_yml is not None:
                 print("... #end", file=self.out_file_yml)  # footer line
                 self.out_file_yml.flush()
