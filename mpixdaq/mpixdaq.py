@@ -97,12 +97,19 @@ def import_npy_append_array():
 
 
 class mpixControl:
-    "Provides Queues and Events to control threads"
+    """Provides Device Information and Queues and Events to control threads"""
 
     mpixActive = Event()  # mPIX daq active
     endEvent = Event()  # end signal for all processes
     mplActive = Event()  # set while interactive plotting is active
     kbdQ = Queue()  #  keyboard input
+
+    # set default device information (assuming a miniPIX EDU is connected)
+    #          overwritten when connecting a device or by deviceInfo block from input file
+    deviceInfo = {"name": "eduMiniPIX", "pitch": 55.0, "width": 256, "height": 256}
+
+    # assume sensor has no bad pixels (overwritten in runDAQ)
+    badpixel_list = None
 
     @staticmethod
     def keyboard_input():
@@ -111,13 +118,11 @@ class mpixControl:
             mpixControl.kbdQ.put(input())
 
     def __init__(self):
-        # background task to check for keyboard input
+        # start a background task to check for keyboard input
         self.kbdthread = Thread(name="kbdInput", target=mpixControl.keyboard_input).start()
 
 
-# - handling the miniPIX device
-
-
+# - class handling data acquisition from the miniPIX device - - - - - - - - - -
 class miniPIXdaq:
     """Initialize and retrieve data fom miniPIX device
 
@@ -141,7 +146,7 @@ class miniPIXdaq:
 
     """
 
-    def __init__(self, ac_count=10, ac_time=0.1, bad_pixels=None):
+    def __init__(self, ac_count=10, ac_time=0.1):
         """initialize miniPIX device and set up data acquisition"""
 
         # no device yet
@@ -172,7 +177,8 @@ class miniPIXdaq:
         self.id = 0
         self.dev = devs[self.id]
         print("*==* found device " + self.dev.parameters().get("DeviceName").getString())
-        self.npx = self.dev.width()
+        self.get_device_info()
+        self.npx = self.deviceInfo["width"]
         # options for data acquisition
         # OPMs = ["PX_TPXMODE_MEDIPIX", "PX_TPXMODE_TOT", "PX_TPXMODE_1HIT", "PX_TPXMODE_TIMEPIX"]
         # device initialization
@@ -189,7 +195,6 @@ class miniPIXdaq:
         #     if ac_count>1: frame data is available only from last frame
         self.ac_count = ac_count
         self.ac_time = ac_time
-        self.bad_pixels = bad_pixels
 
         # ring buffer for data collection
         self.Nbuf = 8
@@ -200,21 +205,31 @@ class miniPIXdaq:
         #    1. a Queue with less slots than buffers to enforce blocking if no buffer space left
         self.dataQ = Queue(self.Nbuf - 2)
 
-    def device_info(self):
+    def get_device_info(self):
+        """get and store device parameters in dictionary"""
+        self.deviceInfo = {}
+
+        self.deviceInfo["frq"] = self.dev.timepixClock()
+        self.deviceInfo["type"] = self.dev.sensorType(self.id)
+        self.deviceInfo["pitch"] = self.dev.sensorPitch(self.id)
+        self.deviceInfo["thickness"] = self.dev.sensorThickness(self.id)
+        self.deviceInfo["width"] = self.dev.width(self.id)
+        self.deviceInfo["height"] = self.dev.height(self.id)
         pars = self.dev.parameters()
-        dn = pars.get("DeviceName").getString()
-        fw = pars.get("Firmware").getString()
-        temp = pars.get("Temperature").getDouble()
-        bias = pars.get("BiasSense").getDouble()
-        frq = self.dev.timepixClock()
+        self.deviceInfo["dn"] = pars.get("DeviceName").getString()
+        self.deviceInfo["fw"] = pars.get("Firmware").getString()
+        self.deviceInfo["temp"] = pars.get("Temperature").getDouble()
+        self.deviceInfo["bias"] = pars.get("BiasSense").getDouble()
+
+    def print_device_info(self):
         print("miniPIX device info:")
-        print(f"   {dn}, Firmware: {fw}")
-        print(f"   Temp: {temp:.1f}, Bias: {bias:.1f}, frequency: {frq:.2f} MHz")
+        print(f"   {self.deviceInfo['dn']}, Firmware: {self.deviceInfo['fw']}")
+        print(f"   Temp: {self.deviceInfo['temp']:.1f}, Bias: {self.deviceInfo['bias']:.1f}, frequency: {self.deviceInfo['frq']:.2f} MHz")
         print(
-            f"   sensor type: {self.dev.sensorType(self.id)}"
-            + f"  pitch: {self.dev.sensorPitch(self.id)} µm"
-            + f"  thickness: {self.dev.sensorThickness(self.id)} µm"
-            + f"  width {self.npx}  height: {self.dev.height()}"
+            f"   sensor type: {self.deviceInfo['type']}"
+            + f"  pitch: {self.deviceInfo['pitch']} µm"
+            + f"  thickness: {self.deviceInfo['thickness']} µm"
+            + f"  width {self.deviceInfo['width']}  height: {self.deviceInfo['height']}"
         )
         rc, n_good, n_bad, frame = self.dev.doDigitalTest()
         print(f"   good pixels {n_good},  bad pixels {n_bad}") if rc == 0 else print("  Digital test failed")
@@ -253,8 +268,8 @@ class miniPIXdaq:
             # get frame and store in ring buffer
             self.fBuffer[self._w_idx, :] = np.asarray(self.dev.lastAcqFrameRefInc().data())
             # remove noisy pixels from (linear) data frame based on bad-pixel list
-            if self.bad_pixels is not None:
-                self.fBuffer[self._w_idx][self.bad_pixels] = -1
+            if mpixControl.badpixel_list is not None:
+                self.fBuffer[self._w_idx][mpixControl.badpixel_list] = -1
             self.dataQ.put(self._w_idx)
             self._w_idx = self._w_idx + 1 if self._w_idx < self.Nbuf - 1 else 0
 
@@ -277,9 +292,7 @@ class miniPIXdaq:
         pypixet.exit()
 
 
-# - class and functions for data analysis
-
-
+# - class and functions for data analysis  - - - - - - - - - -
 class frameAnalyzer:
     def __init__(self, csv=None):
         """Analyze frame data and produce a list of cluster objects,
@@ -592,6 +605,7 @@ class frameAnalyzer:
         return self.pixel_clusters
 
 
+# - class and functions for visualization  - - - - - - - - - -
 class miniPIXvis:
     """display of miniPIX frames and histograms for low-rate scenarios
     where on-line analysis is possible and animated graphs are meaningful
@@ -604,7 +618,7 @@ class miniPIXvis:
         """call-back for matplotlib 'close_event'"""
         mpixControl.mplActive.clear()
 
-    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, badpixels=None):
+    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0):
         """initialize figure with pixel image, rate history and two histograms and a scatter plot
 
         Args:
@@ -618,8 +632,8 @@ class miniPIXvis:
 
         # sensor properties
         self.npx = npix
-        pitch = 0.055  # pixel size in mm
-        size = pitch * self.npx
+        pitch = mpixControl.deviceInfo["pitch"] / 1000.0  # pixel size in mm
+        size = pitch * mpixControl.deviceInfo["width"]
         # functions for transformations pixel number n <-> position x
         px2x = lambda n: n * pitch
         x2px = lambda x: x / pitch
@@ -668,11 +682,11 @@ class miniPIXvis:
 
         # - 2d display for pixel map
         #  bad-pixel map for handling of bad pixels
-        if badpixels is None:
-            self.badpixel_map = None
+        if mpixControl.badpixel_list is None:
+            badpixel_map = None
         else:  # create bad-pixel map as masked array
             bp = np.zeros(self.npx * self.npx)
-            bp[badpixels] = 1.0
+            bp[mpixControl.badpixel_list] = 1.0
             badpixel_map = np.ma.masked_where(bp == 1, bp).reshape((self.npx, self.npx))
             # badpixel_map = bp.reshape((self.npx, self.npx))
         #  pixel image
@@ -681,7 +695,7 @@ class miniPIXvis:
         self.axim.set_xlabel("# x        ", loc="right")
         self.axim.set_ylabel("# y             ", loc="top")
         self.axim.set_frame_on(False)  # no default frame around graph
-        if badpixels is not None:
+        if badpixel_map is not None:
             _ = self.axim.imshow(badpixel_map, origin="lower", cmap='gray', vmax=10.0)
         self.vmin, vmax = 0.5, 500
         self.img = self.axim.imshow(np.zeros((self.npx, self.npx)), origin="lower", cmap='hot', norm=LogNorm(vmin=self.vmin, vmax=vmax))
@@ -902,7 +916,7 @@ class miniPIXvis:
             self.dt_last_plot = dt_active
 
 
-# helper classes and functions  - - - - -
+#   helper classes and functions for histogramming
 class bhist:
     """one-dimensional histogram for animation, based on bar graph
     supports multiple classes as stacked histogram
@@ -1116,6 +1130,39 @@ class scatterplot:
             self.gr[_ic].set(data=(self.bcntx[_xidx] + self.pofx[_ic], self.bcnty[_yidx] + self.pofy[_ic]))
 
 
+# function to read frame data in advacam txt format
+def decode_AdvacamFormat(file):
+    """Read data in Advacam .txt format and return list of pixel frames
+
+    A frame contains lines with pairs of pixel number and pixel value;
+    frames are separated by a line containing a '#'
+
+    Args:
+    - file: file handle
+    """
+
+    frames = []
+    frame = []
+
+    while True:
+        _l = file.readline()
+        if not _l:
+            break
+        if isinstance(_l, bytes):
+            _l = _l.decode()  # needed for gzip returninb bytes objects
+        if _l == '#\n':  # end of frame
+            frames.append(frame)  # append completed frame to list of frames
+            frame = []
+        else:
+            # add pixel number and value to current pixel list
+            frame.append([int(_l.split('\t')[0]), int(_l.split('\t')[1])])
+    frames.append(frame)  # append last frame
+
+    file.close()
+    return frames
+
+
+# - class tying all of the above together - - - - - - - - - -
 class runDAQ:
     """run miniPIX data acquisition, analysis and real-time graphics
 
@@ -1194,13 +1241,12 @@ class runDAQ:
         else:
             badpixel_list = np.loadtxt(self.fname_badpixels, dtype=np.int32).tolist()
             print("*==* list of bad pixels from file ", self.fname_badpixels)
-        # print(self.badpixel_list)
 
         # try to load pypixet library and connect to miniPIX
         if self.read_filename is None:
             self.tot_acq_time = self.acq_count * self.acq_time
             # initialize data acquisition object
-            self.daq = miniPIXdaq(self.acq_count, self.acq_time, bad_pixels=badpixel_list)
+            self.daq = miniPIXdaq(self.acq_count, self.acq_time)
             if self.daq.dev is None:
                 _a = input("  Problem with miniPIX device - read data from file ? (y/n) > ")
                 if _a in {'y', 'Y', 'j', 'J'}:
@@ -1210,14 +1256,16 @@ class runDAQ:
                 else:
                     exit("Exiting")
             else:  # library and device are ok
+                mpixControl.deviceInfo = self.daq.deviceInfo  # overwrite default sensor info
                 if self.verbosity > 0:
                     print(f"     * overlaying {self.n_overlay} frames with {self.tot_acq_time} s")
                     print(f"     * readout {self.acq_count} x {self.acq_time} s")
                 if self.verbosity > 1:
-                    self.show_DeviceInfo = True
-                    self.daq.device_info()
+                    self.daq.print_device_info()
                 self.npx = self.daq.npx
                 self.unit = "(keV)" if self.daq.dev.isUsingCalibration() else "ToT (µs)"
+        #
+        mpixControl.badpixel_list = badpixel_list
 
         #  end device initialization ---
 
@@ -1225,80 +1273,24 @@ class runDAQ:
         os.chdir(self.wd_path)
 
         # prepare reading from file
-        #     full frame data from .npy, .npy.zip or .npy.gz or
-        #     pixel values from .yml, .yml.zip or .yml.gz
-        self.read_mode = None
         if self.read_filename is not None:
-            # read from file if requested
-            if self.verbosity > 0:
-                print("*==* data from file " + self.read_filename)
-            suffix = pathlib.Path(self.read_filename).suffix
-            name = pathlib.Path(self.read_filename).stem
-            suffix2 = pathlib.Path(name).suffix
-            if suffix == '.yml' or suffix2 == '.yml':
-                self.read_mode = 'list'
-            elif suffix == '.npy' or suffix2 == '.npy':
-                self.read_mode = '2d'
-            else:
-                exit(" Exit - unknown file extension " + suffix2 + suffix)
-            if self.verbosity > 0:
-                print("    loading data ...")
-            if suffix == ".npy":
-                self.fdata = np.load(self.read_filename, mmap_mode="r")
-            elif suffix == ".yml":
-                d = yaml.load(open(self.read_filename, 'r'), Loader=yaml.CLoader)  # assume one .yml file in archive
-                self.mdata = d["meta_data"]
-                self.fdata = d["frame_data"]
-            elif suffix == ".gz":
-                if suffix2 == '.npy':
-                    self.fdata = np.load(gzip.GzipFile(self.read_filename, mode='r'))
-                elif suffix2 == '.yml':
-                    d = yaml.load(gzip.GzipFile(self.read_filename, mode='r'), Loader=yaml.CLoader)
-                    self.mdata = d["meta_data"]
-                    self.fdata = d["frame_data"]
-            elif suffix == ".zip":
-                zf = zipfile.ZipFile(self.read_filename, 'r')
-                fnam = zf.namelist()[0]
-                if suffix2 == '.yml':
-                    d = yaml.load(zf.read(fnam), Loader=yaml.CLoader)  # assume one .yml file in archive
-                    self.mdata = d["meta_data"]
-                    self.fdata = d["frame_data"]
-                else:
-                    self.fdata = np.load(zf.read(fnam))
-            #   extract data
-            if self.read_mode == '2d':  # assume data is 256x256 pixels in keV per pixel
-                shape = self.fdata.shape
-                if len(shape) < 3 or shape[1] != 256:
-                    exit(f"unexpected shape {shape} of array, expected 256x256")
-                elif shape[1] != 256:
-                    exit(f"unexpected shape {shape} of array, expected 256x256")
-                self.n_frames_in_file = shape[0]
-                self.npx = shape[1]
-                self.unit = "(keV)"
-                self.acq_time = 0.0  # acquitition time unknown, as not stored in npy file
-                self.tot_acq_time = self.acq_count * self.acq_time
-            else:  # assume list of pixel number and energy value pairs
-                self.n_frames_in_file = len(self.fdata)
-                self.acq_time = self.mdata['acq_time']
-                self.acq_count = self.mdata['acq_count']
-                self.npx = self.mdata['npixels_x']
-                self.unit = "(keV)"
-                self.tot_acq_time = self.acq_count * self.acq_time
-
+            self.read_frames_from_file()
+            self.n_frames_in_file = len(self.fdata)
             if self.verbosity > 0:
                 print(f" found {self.n_frames_in_file} pixel frames in file")
 
-        # fitl to save cluster data from processed frames
+        # file to save cluster data from processed frames
         self.csvfile = None
         if self.csv_filename is not None:
             fn = self.csv_filename + ".csv"
             self.csvfile = open(fn, "w", buffering=100)
             if self.verbosity > 0:
                 print("*==* writing clusters to file " + fn)
+
         # set-up frame analyzer
         self.frameAna = frameAnalyzer(csv=self.csvfile)
 
-        # file for raw frame data
+        # file to save raw frame data
         self.out_file_yml = None
         self.out_file_npy = None
         if self.out_filename is not None:
@@ -1312,23 +1304,114 @@ class runDAQ:
                     self.out_filename = self.out_filename + ".yml"
                 self.out_file_yml = open(self.out_filename, "w", buffering=10)
                 print("--- #frame data", file=self.out_file_yml)  # header line
-                meta_data = dict(
+                meta_dict = dict(
                     meta_data=dict(acq_time=self.acq_time, acq_count=self.acq_count, npixels_x=self.npx, npixels_y=self.npx, time=time.asctime())
                 )
-                print(yaml.dump(meta_data), file=self.out_file_yml)
+                print(yaml.dump(meta_dict), file=self.out_file_yml)
+                sensor_dict = dict(deviceInfo=mpixControl.deviceInfo)
+                print(yaml.dump(sensor_dict), file=self.out_file_yml)
+                if mpixControl.badpixel_list is not None:
+                    print("badPixels:\n", yaml.dump(mpixControl.badpixel_list, default_flow_style=True), file=self.out_file_yml)
+                # tag for data blocks
                 print("frame_data:", file=self.out_file_yml)
             if self.verbosity > 0:
                 print("*==* writing raw frames to file " + self.out_filename)
 
         # initialize visualizer
-        self.mpixvis = miniPIXvis(
-            npix=self.npx,
-            nover=self.n_overlay,
-            unit=self.unit,
-            circ=self.circularity_cut,
-            acq_time=self.tot_acq_time,
-            badpixels=badpixel_list,
-        )
+        self.mpixvis = miniPIXvis(npix=self.npx, nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time)
+
+    def decode_yml(self, d):
+        """Read data from yaml dictinary (the default file format of mPIXdaq)"""
+
+        self.mdata = d["meta_data"]
+        self.fdata = d["frame_data"]
+        if "deviceInfo" in d.keys():
+            mpixControl.deviceInfo = d["deviceInfo"]
+        if "badPixels" in d.keys():
+            mpixControl.badpixel_list = d["badPixels"]
+
+    def read_frames_from_file(self):
+        """Read frame data from file
+
+        supports .npy, .yaml and Advacam .txt formats, either raw, zipped or gzipped
+
+        - 2d frame data from .npy or
+        - pixel values from .yml or .txt
+
+        provides:
+
+        - fdata: 2d array or list of [pixel number, value]
+        - read_mode:  2d or list
+        - meta-data (daq params, device info and bad pixels) if inpt is yaml
+        """
+
+        if self.verbosity > 0:
+            print("*==* data from file " + self.read_filename)
+
+        suffix = pathlib.Path(self.read_filename).suffix
+        name = pathlib.Path(self.read_filename).stem
+        suffix2 = pathlib.Path(name).suffix
+        if suffix == '.yml' or suffix2 == '.yml' or suffix == '.txt' or suffix2 == '.txt':
+            self.read_mode = 'list'
+        elif suffix == '.npy' or suffix2 == '.npy':
+            self.read_mode = '2d'
+        else:
+            exit(" Exit - unknown file extension " + suffix2 + suffix)
+
+        if self.verbosity > 0:
+            print("    loading data ...")
+
+        # read uncompressed file formats
+        if suffix == ".npy":
+            self.fdata = np.load(self.read_filename, mmap_mode="r")
+        elif suffix == ".yml":
+            with open(self.read_filename, 'r') as _f:
+                self.decode_yml(yaml.load(_f, Loader=yaml.CLoader))
+        elif suffix == ".txt":
+            with open(self.read_filename, 'r') as _f:
+                self.fdata = decode_AdvacamFormat(_f)
+        # read compressed input files
+        elif suffix == ".gz":
+            _file = gzip.GzipFile(self.read_filename, mode='r')
+            if suffix2 == '.npy':
+                self.fdata = np.load(_file)
+            elif suffix2 == '.yml':
+                self.decode_yml(yaml.load(_file, Loader=yaml.CLoader))
+            elif suffix2 == '.txt':
+                self.fdata = decode_AdvacamFormat(_file)
+        elif suffix == ".zip":
+            zf = zipfile.ZipFile(self.read_filename, 'r')
+            fnam = zf.namelist()[0]
+            # _file = zf.read(fnam)
+            _file = open(fnam, 'r')
+            if suffix2 == '.yml':
+                self.decode_yml(yaml.load(_file, Loader=yaml.CLoader))  # assume one .yml file in archive
+            elif suffix2 == '.txt':
+                self.fdata = decode_AdvacamFormat(_file)
+            else:
+                self.fdata = np.load(_file)
+        #
+        # determine meta-data
+        if self.read_mode == '2d':  # assume data is 256x256 pixels in keV per pixel
+            shape = self.fdata.shape
+            if len(shape) < 3 or shape[1] != 256:
+                exit(f"unexpected shape {shape} of array, expected 256x256")
+            elif shape[1] != 256:
+                exit(f"unexpected shape {shape} of array, expected 256x256")
+            self.npx = shape[1]
+            self.acq_time = 0.0  # acquitition time unknown (not stored in npy file)
+            self.tot_acq_time = 0.0
+        elif suffix == '.txt' or suffix2 == ".txt":
+            self.npx = 256
+            self.acq_time = 0.0  # acquitition time unknown (not stored in .txt file)
+            self.tot_acq_time = 0.0
+        else:  # assume list of pixel number and energy value pairs + meta data
+            self.acq_time = self.mdata['acq_time']
+            self.acq_count = self.mdata['acq_count']
+            self.npx = self.mdata['npixels_x']
+            self.tot_acq_time = self.acq_count * self.acq_time
+        self.unit = "(keV)"
+        return
 
     def __call__(self):
         """run daq loop"""
@@ -1355,25 +1438,23 @@ class runDAQ:
             while (dt_active < self.run_time) and mpixControl.mplActive.is_set() and mpixControl.mpixActive.is_set():
                 if self.read_filename is None:
                     _idx = self.daq.dataQ.get()
-                    # data as 2d pixel array
                     frame[:] = self.daq.fBuffer[_idx]
                     frame2d = frame.reshape(self.npx, self.npx)
                     dt_alive += self.acq_count * self.acq_time
                     i_frame += 1
-                else:  # from file
+                else:  # from array in memory (as read from file)
                     i_frame += 1
                     if i_frame > self.n_frames_in_file:
                         print("\033[36m\n" + 20 * ' ' + "'end-of-file - type <ret> to terminate")
                         break
                     if self.read_mode == 'list':
-                        # read_mode "list"
                         frame[:] = 0
                         pixel_list = np.asarray(self.fdata[i_frame - 1])
                         if len(pixel_list) > 0:
                             frame[pixel_list[:, 0]] = pixel_list[:, 1]
                         frame2d = frame.reshape(self.npx, self.npx)
                     else:
-                        # frame mode
+                        # 2d-frames as input
                         frame2d = self.fdata[i_frame - 1]
                         frame = np.int32(frame2d.reshape(self.npx * self.npx))
                     time.sleep(0.2)
