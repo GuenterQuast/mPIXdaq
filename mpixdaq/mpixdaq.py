@@ -7,7 +7,7 @@ see https://wiki.advacam.cz/wiki/Python_API
 This code depends on standard libraries from Python's scientific ecosystem
 
   - numpy
-  - matplotlib,
+  - matplotlib
   - scipy.ndimage
   - numpy.cov
   - numpy.linalg.eig
@@ -83,6 +83,7 @@ def import_pixet():
             from .advacam_win64 import pypixet
     else:
         exit(" !!! pypixet not available for architecture " + mach + arch[0])
+    print(f"*==* loaded miniPIX libraries for platform {mach}, architecture {arch} on system {syst}")
 
 
 # function for conditional import from npy_append_array
@@ -106,7 +107,7 @@ class mpixControl:
 
     # set default device information (assuming a miniPIX EDU is connected)
     #          overwritten when connecting a device or by deviceInfo block from input file
-    deviceInfo = {"name": "eduMiniPIX", "pitch": 55.0, "width": 256, "height": 256}
+    deviceInfo = {"dn": "eduMiniPIX (?)", "pitch": 55.0, "width": 256, "height": 256}
 
     # assume sensor has no bad pixels (overwritten in runDAQ)
     badpixel_list = None
@@ -117,19 +118,25 @@ class mpixControl:
         while mpixControl.mpixActive.is_set():
             mpixControl.kbdQ.put(input())
 
+    @staticmethod
+    def get_serial_number():
+        dn = mpixControl.deviceInfo["dn"]
+        return int(dn.split('sn:')[1]) if 'sn:' in dn else None
+
     def __init__(self):
         # start a background task to check for keyboard input
-        self.kbdthread = Thread(name="kbdInput", target=mpixControl.keyboard_input).start()
+        self.kbdthread = Thread(name="kbdInput", target=mpixControl.keyboard_input, daemon=True).start()
 
 
 # - class handling data acquisition from the miniPIX device - - - - - - - - - -
 class miniPIXdaq:
     """Initialize and retrieve data fom miniPIX device
 
-    After initialization, data from the device is stored in a
-    ring buffer and the current buffer index is sent to the
-    calling process via a Queue in an infinite loop, which
-    ends when data is entered in a command Queue.
+    After initialization, the __call__() method of this class is executed
+    in an infinite loop, storing data from the device in a ring buffer.
+    The current buffer index is sent to the calling process via a Queue
+    (dataQ, an instance of threading.Queue()). The loop ends when the flag
+    endEvent (an instance of threading.Event() in class mpixControl) is set.
 
     Args:
 
@@ -168,7 +175,7 @@ class miniPIXdaq:
             print("!!! pipixet did not start!")
             return
         self.pixet = pypixet.pixet
-        print("*==* loaded pypixet vers. ", self.pixet.pixetVersion())
+        print("*==*       pypixet vers.", self.pixet.pixetVersion())
         devs = self.pixet.devicesByType(self.pixet.PX_DEVTYPE_MPX2)  # miniPIX uses the mediPIX 2 chip
         if len(devs) == 0:
             print("!!! no miniPIX device found")
@@ -201,8 +208,8 @@ class miniPIXdaq:
         self.fBuffer = np.zeros((self.Nbuf, self.npx * self.npx), dtype=np.float32)
         self._w_idx = 0
 
-        # Queue for synchronization & data transfer from buffer
-        #    1. a Queue with less slots than buffers to enforce blocking if no buffer space left
+        # Queue for synchronization & data transfer from buffer,
+        #    with fewer slots than buffers to enforce blocking if no buffer space left
         self.dataQ = Queue(self.Nbuf - 2)
 
     def get_device_info(self):
@@ -273,53 +280,37 @@ class miniPIXdaq:
             self.dataQ.put(self._w_idx)
             self._w_idx = self._w_idx + 1 if self._w_idx < self.Nbuf - 1 else 0
 
-    def get_linear_framedata(self, r_idx):
-        """return frame data in compact ascii format "[[i0, b[i0]], ..., [iN,b[iN]]"
-
-        Args:
-          - r_idx: buffer index with frame data of interest
-
-        Returns:
-          - stacked array with indices and non-zero values;
-            output as ascii via yaml.dump(np.column_stack(idx, b[idx]).tolist(), default_flow_style=True)
-        """
-
-        b = self.fBuffer(r_idx)
-        idx = np.argwhere(b > 0)
-        return np.column_stack(idx, b[idx])
-
     def __del__(self):
         pypixet.exit()
 
 
 # - class and functions for data analysis  - - - - - - - - - -
 class frameAnalyzer:
-    def __init__(self, csv=None):
+    def __init__(self):
         """Analyze frame data and produce a list of cluster objects,
 
-        Args:
-
-           csv: file in text format (csv) to (optionally) write csv header and data
+        Args:  2d frame data, as obtained from miniPIXdaq.__call__()
 
         Output:
 
           pixel_clusters: a list of tuples of format
-            (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
+            (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn)
           with cluster properties
 
-          A static method, cluster_summary, calculates a summary of the clusters
-          in a pixel frame, returning
+        Helper functions to store analysis results are include as static methods
+
+        Another static method, cluster_summary() is particularly useful for on-line
+        monitoring of incoming data and provides a summary of the properties
+        of clusters in a pixel frame, returning
             - n_clusters: number of multi-pixel clusters
             - n_cpixels: number of pixels per cluster
-            - circularity: circularity per cluster (0. for linear, 1. for circular)
+            - circularity: circularity per cluster (ranging from 0. for linear, 1. for circular)
             - flatness:  ratio of maximum variances of pixel and energy distributions in clusters
             - cluster_energies: energy per cluster
             - single_energies: energies in single pixels
         """
 
-        self.csvfile = csv
-        if csv is not None:
-            self.write_csvheader()
+        self.npx_x = mpixControl.deviceInfo["width"]
 
         # set parameters for analysis
         # - structure for connecting pixels in scipy.ndimage.label
@@ -358,9 +349,6 @@ class frameAnalyzer:
         """
 
         # initialize results lists, separating clusters fom single hits
-        f_labeled, n_labels = ndimage.label(f > 0, structure=self.label_structure)
-
-        # separating clusters fom single hits
         pixel_list = []
         sngl_pxl_list = []
         f_labeled, n_labels = ndimage.label(f > 0, structure=self.label_structure)
@@ -410,16 +398,18 @@ class frameAnalyzer:
             - pl: list of pixels contributing to cluster
 
         Returns:
-            clusters: tuple of format
+            pixel_indices: list of pixel indices contributing to cluster
+            cluster_properties: tuple with cluster properties; format
             (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
 
         """
 
         npix = len(pl)
         if npix > 1:
-            _x = pl[:, 0]
-            _y = pl[:, 1]
-            _v = f[_x, _y]
+            _y = pl[:, 0]  # row index =
+            _x = pl[:, 1]  # column index = x
+            pixel_indices = _x + self.npx_x * _y
+            _v = f[_y, _x]
             # energy in cluster
             energy = _v.sum()
             #  - mean values of x and y and covariance matrix of pixel area
@@ -446,32 +436,83 @@ class frameAnalyzer:
             _idmx = 0 if _evals[0] > _evals[1] else 1
             varE_mx, varE_mn = _evals[_idmx], _evals[1 - _idmx]
         else:  # single-pixel object
-            _x, _y = pl[0]
+            _y, _x = pl[0]
+            pixel_indices = np.asarray([_x + self.npx_x * _y])
             x_mean = _x
             y_mean = _y
-            energy = f[_x, _y]
+            energy = f[_y, _x]
             var_mx, var_mn = (0, 0)
             angle = 0.0
             xEm, yEm = _x, _y
             varE_mx, varE_mn = (0, 0)
-        return ((x_mean, y_mean), npix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn))
 
-    def write_csvheader(self):
-        """Write csv header line to file"""
-        csvHeader = "time,x_mean,y_mean,n_pix,energy,var_mx,var_mn,angle,xE_mean,yE_mean,varE_mx,varE_mn"
-        self.csvfile.write(csvHeader + '\n')
+        pixel_properties = ((x_mean, y_mean), npix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn))
+        return pixel_indices, pixel_properties
 
-    def write_csv(self, pixel_clusters):
-        """Write cluster data to csv file"""
-        for _xym, _npix, _energy, _var, _angle, _xyEm, _varE in pixel_clusters:
+    # helper functions to store analyis results
+    @staticmethod
+    def write_csv(file, timestamp, clusters):
+        """Write properites of all clusters in frame to csv file"""
+        for _xym, _npix, _energy, _var, _angle, _xyEm, _varE in clusters:
             if _npix == 0:
                 return
             print(
-                f"{self.t_frame:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}"
-                + f", {_var[0]:.2f}, {_var[1]:.2f}, {_angle:.2f}"
+                f"{timestamp:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}"
+                + f", {_var[0]:.3f}, {_var[1]:.3f}, {_angle:.3f}"
                 + f", {_xyEm[0]:.2f}, {_xyEm[1]:.2f}, {_varE[0]:.3f}, {_varE[1]:.3f}",
-                file=self.csvfile,
+                file=file,
             )
+
+    @staticmethod
+    def write_clusters(file, timestamp, frame, clusters, clustered_pixels):
+        """Write properites of clusters in frame including pixel indices
+
+        Args:
+          file: file handle
+          timestamp: recording time of frame
+          fram: 1d numpy array with frame data
+          clusters: cluster properties
+          clustered_pixes:  list of list with indices of pixels belonging to each cluster
+
+        Output:
+          a yaml record per cluster
+            [[list of cluster propertes ], [list of [pixel index, energy] pairs belonging to cluster]
+          written to output file
+        """
+        for _i, _l in enumerate(clustered_pixels):
+            _xym, _npix, _energy, _var, _angle, _xyEm, _varE = clusters[_i]
+            if _npix == 0:
+                continue
+            # create list of cluster properties
+            _c_props = [
+                round(timestamp, 3),
+                round(float(_xym[0]), 2),
+                round(float(_xym[1]), 2),
+                _npix,
+                round(float(_energy), 1),
+                round(float(_var[0]), 3),
+                round(float(_var[1]), 3),
+                round(float(_angle), 3),
+                round(float(_xyEm[0]), 2),
+                round(float(_xyEm[1]), 2),
+                round(float(_varE[0]), 3),
+                round(float(_varE[1]), 3),
+            ]
+            # concatenate cluster properties and list with [pixel, energy] values
+            print(' - ' + yaml.dump([_c_props] + [np.column_stack((_l, frame[_l])).tolist()], default_flow_style=True), file=file)
+
+    @staticmethod
+    def write_csvheader(file):
+        """Write csv header line to file"""
+        csvHeader = "time,x_mean,y_mean,n_pix,energy,var_mx,var_mn,angle,xE_mean,yE_mean,varE_mx,varE_mn"
+        file.write(csvHeader + '\n')
+
+    @staticmethod
+    def write_clusterheader(file):
+        """Write header for cluster data to file"""
+        print("# format of list entry with cluster properties:", file=file)
+        keylist = ["time", "x_mean", "y_mean", "n_pix", "energy", "var_mx", "var_mn", "angle", "xE_mean", "yE_mean", "varE_mx", "varE_mn"]
+        print("keys: ", yaml.dump(keylist, default_flow_style=True), file=file)
 
     @staticmethod
     def get_cluster_summary(pixel_clusters):
@@ -539,7 +580,6 @@ class frameAnalyzer:
           - compute covariance matrix of the energy distribution
           - analyze cluster shape (using eigenvalues of covariance matrix)
           - construct a tuple with cluster properties
-          - optionally write cluster data to a file in csv format
 
         Note: this algorithm only works if clusters do not overlap!
 
@@ -553,9 +593,12 @@ class frameAnalyzer:
             eigenvalues of the covariance matrix of the energy distribution. The format is:
             ( (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
 
-          - self.cluster_pxl_lst is a list of dimension n_clusters + 1 and contains the pixel
-            indices contributing to each of the clusters. self.cluster_pxl_lst[-1] contains
-            the list of single pixels
+          - self.pixel_lists: list of pixel indices contributing to each cluster, where
+             pixel index is x + y
+
+        self.cluster_pxl_lst is a list of dimension n_clusters + 1 and contains the pixel
+        indices contributing to each of the clusters. self.cluster_pxl_lst[-1] contains
+        the list of single pixels
 
         A static method, get_cluster_summary(pixel_clusters), provides summary information
 
@@ -568,17 +611,13 @@ class frameAnalyzer:
         """
 
         # clear output while processing new data
+        self.pixel_lists = []
         self.pixel_clusters = []
 
         # find clusters (lines,  circular  and unassigned = single pixels)
         self.n_pixels = (f > 0).sum()
         if self.n_pixels == 0:
-            return None
-
-        # timing
-        if self.t_start is None:
-            self.t_start = time.time()
-        self.t_frame = time.time() - self.t_start
+            return None, None
 
         # find connected pixel areas ("clusters") in frame
         self.cluster_pxl_lst = self.find_connected(f)
@@ -593,21 +632,25 @@ class frameAnalyzer:
         #      ( (x,y), n_pix, energy, (var_mx, var_mn), angle, (xE, yE), (varE_mx, VarE_mn))
         # loop over clusters ...
         for _i in range(self.n_clusters):
-            # number of pixels in cluster
+            # pixels in cluster
             pl = self.cluster_pxl_lst[_i]
-            self.pixel_clusters.append(self.cluster_properties(f, pl))
+            pixel_idxs, cluster_props = self.cluster_properties(f, pl)
+            self.pixel_lists.append(pixel_idxs)
+            self.pixel_clusters.append(cluster_props)
         # and single pixels
         for _is in range(self.n_single):
-            self.pixel_clusters.append(self.cluster_properties(f, [self.cluster_pxl_lst[self.n_clusters][_is]]))
+            pixel_idxs, cluster_props = self.cluster_properties(f, [self.cluster_pxl_lst[self.n_clusters][_is]])
+            self.pixel_lists.append(pixel_idxs)
+            self.pixel_clusters.append(cluster_props)
 
         #     calculate summary of clusters in frame
         #        self.cluster_summary = self.get_cluster_summary(self.pixel_clusters)
-        return self.pixel_clusters
+        return self.pixel_clusters, self.pixel_lists
 
 
 # - class and functions for visualization  - - - - - - - - - -
 class miniPIXvis:
-    """display of miniPIX frames and histograms for low-rate scenarios
+    """Display of miniPIX frames and histograms for low-rate scenarios
     where on-line analysis is possible and animated graphs are meaningful
 
     Animated graph of (overlayed) pixel images, number of clusters per frame
@@ -618,7 +661,7 @@ class miniPIXvis:
         """call-back for matplotlib 'close_event'"""
         mpixControl.mplActive.clear()
 
-    def __init__(self, npix=256, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0):
+    def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0):
         """initialize figure with pixel image, rate history and two histograms and a scatter plot
 
         Args:
@@ -631,7 +674,7 @@ class miniPIXvis:
         """
 
         # sensor properties
-        self.npx = npix
+        self.npx = mpixControl.deviceInfo["width"]
         pitch = mpixControl.deviceInfo["pitch"] / 1000.0  # pixel size in mm
         size = pitch * mpixControl.deviceInfo["width"]
         # functions for transformations pixel number n <-> position x
@@ -1035,11 +1078,11 @@ class bhist:
 
 class scatterplot:
     """two-dimensional scatter plot for animation, based on numpy.histogram2d
-    supports multiple classes of data, plots a '.' in the corresponding color
-    in every non-zero bin of a 2d-histogram
+    The code supports multiple classes of data and plots a '.' in a
+    corresponding color in every non-zero bin of a 2d-histogram
 
     Args:
-        * data: tuple of pairs of cordinates (([x], [y]), ([], []), ...)
+        * data: tuple of pairs of coordinates (([x], [y]), ([], []), ...)
           per class to be shown
         * binedges: 2 arrays of bin edges [[bex], [bey]]
         * xlabel: label for x-axis
@@ -1173,7 +1216,7 @@ class runDAQ:
         - real-time analysis of data frames
         - animated figures to show a live view of incoming data
         - event loop controlling data acquisition, data output to file
-          graphical display
+          and graphical display
     """
 
     def __init__(self, wd_path=None):
@@ -1184,13 +1227,13 @@ class runDAQ:
         - graphics display
         """
 
-        # write current directory if no path given
+        # - set current directory as working directory if no path given
         if wd_path is None:
             #    wd_path = os.getenv("HOME")
             wd_path = os.getcwd()
         self.wd_path = wd_path
 
-        # parse command line arguments
+        # - parse command line arguments
         parser = argparse.ArgumentParser(description="read, analyze, display and histogram data from miniPIX device")
         parser.add_argument('-v', '--verbosity', type=int, default=1, help='verbosity level (1)')
         parser.add_argument('-o', '--overlay', type=int, default=10, help='number of frames to overlay in graph (10)')
@@ -1207,14 +1250,14 @@ class runDAQ:
         args = parser.parse_args()
         timestamp = time.strftime('%y%m%d-%H%M', time.localtime())
 
-        # set options
+        # - set options
         self.verbosity = args.verbosity
         if args.file == '':
             self.out_filename = None
         else:
             self.out_filename = pathlib.Path(args.file).stem + '_' + timestamp + pathlib.Path(args.file).suffix
         self.read_filename = args.readfile if args.readfile != '' else None
-        self.csv_filename = args.writefile if args.writefile != '' else None
+        self.cluster_filename = args.writefile if args.writefile != '' else None
         self.fname_badpixels = args.badpixels
         self.acq_time = args.acq_time
         self.acq_count = args.acq_count
@@ -1227,22 +1270,11 @@ class runDAQ:
         if self.verbosity > 0:
             print(f"\n*==* script {sys.argv[0]} executing in working directory {self.wd_path}")
 
-        if self.out_filename is not None:
+        if self.out_filename is not None and '.npy' in self.out_filename:
             # data recording with npy_append_array()
             import_npy_append_array()
 
-        # handling of bad pixels
-        badpixel_list = None
-        if self.fname_badpixels == '':
-            fname = "badpixels.txt"  # check default bad-pixel file
-            if self.read_filename is None and os.path.exists(fname):
-                badpixel_list = np.loadtxt(fname, dtype=np.int32).tolist()
-                print(f"*==* list of {len(badpixel_list)} bad pixels from file {fname}")
-        else:
-            badpixel_list = np.loadtxt(self.fname_badpixels, dtype=np.int32).tolist()
-            print("*==* list of bad pixels from file ", self.fname_badpixels)
-
-        # try to load pypixet library and connect to miniPIX
+        # - load pypixet library and connect to miniPIX
         if self.read_filename is None:
             self.tot_acq_time = self.acq_count * self.acq_time
             # initialize data acquisition object
@@ -1252,43 +1284,75 @@ class runDAQ:
                 if _a in {'y', 'Y', 'j', 'J'}:
                     path = os.path.dirname(os.path.realpath(__file__)) + '/'
                     self.read_filename = path + "data/BlackForestStone.yml.gz"
-                    badpixel_list = None
                 else:
                     exit("Exiting")
             else:  # library and device are ok
                 mpixControl.deviceInfo = self.daq.deviceInfo  # overwrite default sensor info
-                if self.verbosity > 0:
-                    print(f"     * overlaying {self.n_overlay} frames with {self.tot_acq_time} s")
-                    print(f"     * readout {self.acq_count} x {self.acq_time} s")
-                if self.verbosity > 1:
-                    self.daq.print_device_info()
+                # set path to working directory (config and output)
+                os.chdir(self.wd_path)
+                # check for bad-pixels file
+                bpix_fn = f"sn{mpixControl.get_serial_number()}_badpixels.txt"
+                if mpixControl.badpixel_list is None and os.path.exists(bpix_fn):
+                    mpixControl.badpixel_list = np.loadtxt(bpix_fn, dtype=np.int32).tolist()
+                    print(f"*==* list of {len(mpixControl.badpixel_list)} bad pixels from file {bpix_fn}")
                 self.npx = self.daq.npx
                 self.unit = "(keV)" if self.daq.dev.isUsingCalibration() else "ToT (µs)"
-        #
-        mpixControl.badpixel_list = badpixel_list
+                if self.verbosity > 1:
+                    self.daq.print_device_info()
+                if self.verbosity > 0:
+                    print(f"     * readout {self.acq_count} x {self.acq_time} s")
+                    print(f"     * overlaying {self.n_overlay} frames with {self.tot_acq_time} s")
 
-        #  end device initialization ---
-
-        # set path to working directory where all output goes
+        # set path to working directory (relative path for input and output files)
         os.chdir(self.wd_path)
 
-        # prepare reading from file
-        if self.read_filename is not None:
+        # - set-up input and output files
+
+        if self.read_filename is not None:  # prepare reading from file
             self.read_frames_from_file()
             self.n_frames_in_file = len(self.fdata)
             if self.verbosity > 0:
                 print(f" found {self.n_frames_in_file} pixel frames in file")
+            if self.verbosity > 1:
+                print(f"    Data recorded with device  {mpixControl.deviceInfo['dn']}")
 
         # file to save cluster data from processed frames
         self.csvfile = None
-        if self.csv_filename is not None:
-            fn = self.csv_filename + ".csv"
-            self.csvfile = open(fn, "w", buffering=100)
-            if self.verbosity > 0:
+        self.clusterfile = None
+        if self.cluster_filename is not None:
+            fn = None
+            _suffix = pathlib.Path(self.cluster_filename).suffix
+            if _suffix == '' or _suffix == '.yml':
+                fn = self.cluster_filename + '.yml' if _suffix == '' else self.cluster_filename
+                self.clusterfile = open(fn, "w", buffering=100)
+                print("--- #cluster data", file=self.clusterfile)  # header line
+                frameAnalyzer.write_clusterheader(self.clusterfile)
+                meta_dict = dict(
+                    meta_data=dict(acq_time=self.acq_time, acq_count=self.acq_count, npixels_x=self.npx, npixels_y=self.npx, time=time.asctime())
+                )
+                print(yaml.dump(meta_dict), file=self.clusterfile)
+                sensor_dict = dict(deviceInfo=mpixControl.deviceInfo)
+                print(yaml.dump(sensor_dict), file=self.clusterfile)
+                if mpixControl.badpixel_list is not None:
+                    print("badPixels:\n", yaml.dump(mpixControl.badpixel_list, default_flow_style=True), file=self.clusterfile)
+                # tag for data blocks
+                print("cluster_data:", file=self.clusterfile)
+            elif _suffix == '.csv':
+                fn = self.cluster_filename
+                self.csvfile = open(fn, "w", buffering=100)
+                frameAnalyzer.write_csvheader(self.csvfile)
+            else:
+                print("!!! unkown file format to store cluster data", _suffix)
+            if fn is not None and self.verbosity > 0:
                 print("*==* writing clusters to file " + fn)
 
+        # user-specified bad pixels (overrides other input sources)
+        if self.fname_badpixels != '':
+            mpixControl.badpixel_list = np.loadtxt(self.fname_badpixels, dtype=np.int32).tolist()
+            print("*==* list of bad pixels from file ", self.fname_badpixels)
+
         # set-up frame analyzer
-        self.frameAna = frameAnalyzer(csv=self.csvfile)
+        self.frameAna = frameAnalyzer()
 
         # file to save raw frame data
         self.out_file_yml = None
@@ -1318,10 +1382,10 @@ class runDAQ:
                 print("*==* writing raw frames to file " + self.out_filename)
 
         # initialize visualizer
-        self.mpixvis = miniPIXvis(npix=self.npx, nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time)
+        self.mpixvis = miniPIXvis(nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time)
 
     def decode_yml(self, d):
-        """Read data from yaml dictinary (the default file format of mPIXdaq)"""
+        """Read data from yaml dictionary (the default file format of mPIXdaq)"""
 
         self.mdata = d["meta_data"]
         self.fdata = d["frame_data"]
@@ -1438,11 +1502,13 @@ class runDAQ:
             while (dt_active < self.run_time) and mpixControl.mplActive.is_set() and mpixControl.mpixActive.is_set():
                 if self.read_filename is None:
                     _idx = self.daq.dataQ.get()
+                    timestamp = time.time() - t_start
                     frame[:] = self.daq.fBuffer[_idx]
                     frame2d = frame.reshape(self.npx, self.npx)
                     dt_alive += self.acq_count * self.acq_time
                     i_frame += 1
                 else:  # from array in memory (as read from file)
+                    timestamp = i_frame * self.tot_acq_time
                     i_frame += 1
                     if i_frame > self.n_frames_in_file:
                         print("\033[36m\n" + 20 * ' ' + "'end-of-file - type <ret> to terminate")
@@ -1471,15 +1537,21 @@ class runDAQ:
                         npa.append(np.array([frame2d]))
 
                 # analyze frame and retrieve result
-                pixel_clusters = self.frameAna(frame2d)
-                if pixel_clusters is not None:
+                clusters, clustered_pixels = self.frameAna(frame2d)
+
+                # store analysis results (if requested)
+                if clusters is not None:
                     if self.csvfile is not None:
-                        self.frameAna.write_csv(pixel_clusters)
+                        self.frameAna.write_csv(self.csvfile, timestamp, clusters)
+                    if self.clusterfile is not None:
+                        self.frameAna.write_clusters(self.clusterfile, timestamp, frame, clusters, clustered_pixels)
+
                 # animated visualization
-                cluster_summary = frameAnalyzer.get_cluster_summary(pixel_clusters)
+                cluster_summary = frameAnalyzer.get_cluster_summary(clusters)
                 self.mpixvis(frame2d, cluster_summary, dt_alive)
 
                 if not mpixControl.kbdQ.empty():
+                    # decode keyboard input
                     if mpixControl.kbdQ.get() == 'E':
                         mpixControl.mpixActive.clear()
                 #    # heart-beat for console
