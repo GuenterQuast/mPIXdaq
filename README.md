@@ -112,15 +112,19 @@ options:
   -f FILE, --file FILE  file to store frame data
   -w WRITEFILE, --writefile WRITEFILE
                         csv file to write cluster data
-  -t TIME, --time TIME  run time in seconds
+  -t TIME, --time TIME  run time in seconds (36000)
   --circularity_cut CIRCULARITY_CUT
-                        cut on cicrularity for alpha detection
+                        cut on circularity for alpha detection
   --flatness_cut FLATNESS_CUT
                         cut on flatness for alpha detection
+  -p PRESCALE, --prescale PRESCALE
+                        prescaling factor for frame analysis
   -r READFILE, --readfile READFILE
                         file to read frame data
   -b BADPIXELS, --badpixels BADPIXELS
-                        file with bad pixels
+                        file with bad pixels to mask
+  --callback_mode       run pypixet in callback-mode (! experimental)
+                    
 ```
 
 The default values are adjusted to situations with low rates, where
@@ -200,7 +204,8 @@ time (*acq_time*) are read from the miniPIX device and added up.
 The chosen readout mode is *PX_TPXMODE_TOT*, where "ToT" means 
 "time over threshold". This quantity shows good proportionality to
 the deposited energy at high signal values, but exhibits a non-linear 
-behavior for small signals near the detection threshold  of the miniPIX. Calibration constants are stored on the miniPIX device for each pixel, 
+behavior for small signals near the detection threshold  of the miniPIX. 
+Calibration constants are stored on the miniPIX device for each pixel, 
 which are used to provide deposited energies per pixel in units of keV. 
 
 The relevant libraries for device control are provided in directories
@@ -223,6 +228,28 @@ The libraries may be downloaded from their web page,
 They are provided here as *Python* packages for some platforms
 for convenience. 
 
+### Read-out options  
+In high-rate scenarios exceeding 100 particles/s the read-out efficiency
+for the miniPIX becomes a concern. The USB 2 transfer and 
+initialization overheads take about 25 ms per frame. In practice, 
+this means that about 20 frames/s of 25 ms exposure time each can be 
+transferred at a read-out dead-time of 50%. The number of objects per 
+frame should not exceed about 100 in oder to avoid overlaps between 
+clusters. So, in practice, signatures of 2000 particles/s can be handled,
+which is clearly sufficient for most laboratory experiments with rather
+weak radioactive sources limited by radiation protection rules. 
+
+Read-out of the miniPIX is fastest in call-back mode, when the
+driver is initialized to call a function for data retrieval whenever
+a new frame is ready to be transferred. The package supports this
+via the option *--callback_mode*. If this is used, only a single 
+initialization step for *acq_count* frames is necessary. The
+exposure time of each frame is given by the value of *acq_time*.
+To achieve maximum read-out speed for the scenario sketched above,
+the best options would be 
+
+> ``run_mPIXdaq --acq_time 25 --acq_count 50 --callback_mode``
+
 
 ## Data Analysis
 
@@ -234,8 +261,9 @@ and the larger one of the two eigenvalues of the covariance matrix
 calculated from the *x* and *y* coordinates of the pixels in a cluster 
 using *numpy.cov()*. For circular clusters, as typically produced by 
 α radiation, this ratio  is close to one, while it is almost zero for 
-the longer traces from β radiation. In addition, she shape of the energy distribution is considered, which shows a sharp maximum at the center for
-α particles but is rather flat otherwise.
+the longer traces from β radiation. In addition, she shape of the energy
+distribution is considered, which shows a sharp maximum at the center 
+for α particles but is rather flat otherwise.
 
 The figure below shows the graphical display with a pixel image and 
 the typical distributions of the pixel and cluster energies and the 
@@ -264,7 +292,9 @@ a sufficiently fast computer including the Raspberry Pi 5.
 
 For applications at higher rates, the analysis may have to
 be done off-line by reading data from recorded files, or 
-multiple cores must be used for the analysis task.  
+multiple cores must be used for the analysis task. The option
+*--prescale* may be used to limit frame and cluster analysis
+to a subset of the recorded frames. 
 
 
 ## Sensor Details
