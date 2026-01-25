@@ -1,7 +1,27 @@
-## mPIXdaq: Data acquisition and analysis for *miniPIX (EDU)* pixel detector 
 ---
+title: Recording, analysis and visualization of data 
+       from Advacam miniPIX (EDU) silicon pixel detector  
+author: Günter Quast, February 2026
+...
 
-                                                    Vers. 1.0.0, January 2026
+<head>
+  <style>
+     p {
+          margin-left:20px;
+          text-align:justify;          
+          max-width:54em;
+          font-family:Helvetica, Sans-Serif;
+          <!-- color:black; -->
+          <!-- background-color:White; -->
+     }
+  </style>
+</head>
+
+<!-- ------------------------------------------------------------------ -->
+
+
+## mPIXdaq Data acquisition and analysis for *miniPIX (EDU)* pixel detector 
+                                                                    Vers. 1.0.1, February 2026  
 
 The [miniPIX EDU](https://advacam.com/camera/minipix-edu) is a camera
 for radiation based on the [Timepix](https://home.cern/tags/timepix) 
@@ -10,12 +30,12 @@ area and 300µm depth each. The chip is covered by a very thin foil to
 permit α and β radiation to reach  the pixels. The device is enclosed 
 in an aluminum housing with a USB 2.0 interface. The sensor chip
 is covered with a thin foil and is very fragile; this area should be 
-covered with protective cover if not measuring α radiation. 
+protected with a cover if not measuring α radiation. 
 
 The device provides two-dimensional images of particle traces in 
 the sensitive detector material. The high spatial resolution compared 
 to the typical range of particles in silicon is useful to distinguish 
-the different types of radiation and measure their deposited energies. 
+the different types of radiation and to measure their deposited energies. 
 α-particles are completely absorbed and deposit all of their energy in 
 the sensitive area, allowing usage of the device as an energy spectrometer.  
 
@@ -23,9 +43,10 @@ The vendor provides a ready-to-use program for different computer
 platforms as well as a software-development kit for own applications. 
 
 The code provided here is a minimalist example to read out single
-frames, i.e. a full set of 256x256 measurements accumulated over a 
+frames, i.e. a full set of 256x256 pixel energies accumulated over a 
 given, fixed time interval. Each frame is displayed as an image with
-a logarithmic color scale representing the deposited energy. 
+a logarithmic color scale representing the deposited energy in each
+pixel. 
 
 The analysis of the recorded signals, i.e. clustering of pixels, energy
 determination and visualization, is achieved with standard open-source
@@ -50,7 +71,7 @@ directory in the *pypixet* *Python* interface.
 
 To get started, follow the steps below: 
 
- - Get the code from gitlab@KIT or from github  
+ - Get the code from github  
     ``git clone https://github.com/GuenterQuast/mPIXdaq``.
 
    This repository includes the *Python* code and a minimalistic set
@@ -58,16 +79,16 @@ To get started, follow the steps below:
 
  - Next, `cd` to the `mPIXdaq` directory you just downloaded.
 
- - Set up the USB interface of your computer to recognize the miniPIX EDU:  
+ - Set up the USB interface of your computer to recognize the miniPIX detector:  
    ``sudo install_driver_rules.sh`` (to be done only once),
-   then connect the *miniPIX EDU* device to your computer.  
+   then connect the *miniPIX* to your computer.  
 
 The package may also be installed in your virtual python environment:
 
   - `python -m pip install .`
 
 
-Now everything is set up to enjoy your miniPIX EDU. Just run the *Python* 
+Now everything is set up to enjoy your *miniPIX*. Just run the *Python* 
 program from any working directory by typing   
 
    > ``run_mPIXdaq.py``.
@@ -80,10 +101,10 @@ and configuration data to the directory */tmp/mPIX/*.
 
 It is also worth mentioning that on some systems the current directory,
 ".", needs to be contained in the `LD_LIBRARY_PATH` so that the Advacam 
-*Python* interface *pypixet* finds all its *C* libraries. This is also 
-done in the *Python* script ``run_mPIXdaq.py`` by temporarily modifying 
-the environment variable `LD_LIBRARY_PATH` if necessary and then restarting 
-to execute the *Python* code in the new environment.  
+*Python* interface *pypixet* finds all its *C* libraries and configuration 
+files. This is also done in the *Python* script ``run_mPIXdaq.py`` by 
+temporarily modifying the environment variable `LD_LIBRARY_PATH` if necessary
+and then restarting to execute the *Python* code in the new environment.  
  
 
 ## Running the example script
@@ -94,8 +115,8 @@ data archival to disk are shown by typing
   ``run_mPIXdaq.py --help``, resulting in the following output:
 
 ```
-usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-c ACQ_COUNT] [-f FILE] [-w WRITEFILE] [-t TIME]
-                      [--circularity_cut CIRCULARITY_CUT] [-r READFILE]
+usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-c ACQ_COUNT] [-f FILE]  
+                      [-w WRITEFILE] [-t TIME] [--circularity_cut CIRCULARITY_CUT] [-r READFILE]
 
 read, analyze and display data from miniPIX device
 
@@ -106,29 +127,27 @@ options:
   -o OVERLAY, --overlay OVERLAY
                         number of frames to overlay in graph (10)
   -a ACQ_TIME, --acq_time ACQ_TIME
-                        acquisition time/frame (0.1)
+                        acquisition time/frame in seconds (0.5)
   -c ACQ_COUNT, --acq_count ACQ_COUNT
-                        number of frames to add (5)
+                        frame count for readout via callback (20)
   -f FILE, --file FILE  file to store frame data
   -w WRITEFILE, --writefile WRITEFILE
-                        csv file to write cluster data
+                        file to write cluster data
   -t TIME, --time TIME  run time in seconds (36000)
   --circularity_cut CIRCULARITY_CUT
-                        cut on circularity for alpha detection
+                        cut on circularity for alpha detection (0.5)
   --flatness_cut FLATNESS_CUT
-                        cut on flatness for alpha detection
+                        cut on flatness for alpha detection (0.6)
   -p PRESCALE, --prescale PRESCALE
                         prescaling factor for frame analysis
   -r READFILE, --readfile READFILE
                         file to read frame data
   -b BADPIXELS, --badpixels BADPIXELS
                         file with bad pixels to mask
-  --callback_mode       run pypixet in callback-mode (! experimental)
-                    
 ```
 
 The default values are adjusted to situations with low rates, where
-frames from the *miniPIX* with an integration time of `acq_time = 0.5` s
+frames from the *miniPIX* with an exposure time of `acq_time = 0.5` s
 are read. For the graphics display, `overlay = 10` recent frames are 
 overlaid, leading to a total integration time of 5 s. 
 These images represent a two-dimensional pixel map with a color code 
@@ -141,7 +160,7 @@ in the working directory, where xxxx is the serial number of the miniPIX device.
 Alternatively a file name may be specified using the `-b` or `--badpixels` option. 
 
 Collected frame data may be directly written to disk, if a filename is
-given using the `-f`or `--file` option. Two formats are foreseen at present,
+given using the `-f` or `--file` option. Two formats are foreseen at present,
 storage of the two-dimensional frames as *numpy*-arrays (file extension `.npy`) 
 or as lists of pixel indices and energy values in *yaml*-format (file extension
 `.yml`). If no suffix for the filename is given, the default behavior is writing 
@@ -149,9 +168,10 @@ a *.yml* file. The `.yml` format also permits storing meta data like parameters
 of the data acquisition, the properties of the sensor and the list of bad pixels.
 To save space, the output files may be compressed with *zip' or *gzip*. 
 
-The same formats are recognized when reading back files using the `-r` resp. `--readfile` options.  
-In addition, `.txt` files written with the *Pixet* program of Advacam
-can be used as an input. 
+The same formats are recognized when reading back files using the `-r` 
+resp. `--readfile` options.  
+In addition, files written with the *Pixet* program of Advacam in *.clog*
+format can be used as an input to this software package. 
 
 Data analysis consists of clustering of pixels in each frame and
 determination of cluster parameters, like the number of pixels, energy
@@ -167,8 +187,8 @@ as the ratio of the smaller and the larger of the two eigenvalues of the
 covariance matrix. This simple procedure already provides a good
 separation of α and β particles and of isolated pixels not assigned
 to clusters. The latter ones have a high probability of being produced in
-interactions of photons, while electrons from β radiation or from 
-photon interactions produce long traces, and α particles produce large,
+interactions of γ radiation (keV-photons), while electrons from β radiation 
+or from γ interactions produce long traces. α particles produce large,
 circular clusters due to their very high ionization loss in the
 detector material.  
 
@@ -177,40 +197,96 @@ in the clusters. For α particles, this distribution peaks at the centre and
 steeply falls off towards the boundary, leading to a very small variance.
 A small ratio of the variances of the energy distribution and of the area
 covered by pixels is therefore a very prominent signature of α particles.
-The cut separating flat and peaking signatures is controlled by the parameter
+The cut separating peaking and flat signatures is controlled by the parameter
 `flatness` with values between 0 and 1. 
 
 Properties of clusters, including a list of contributing pixels and
 their energy values,  are optionally written to a file in *yaml* format
-(file extension `.yml`) for later off-line analysis. A version in *.csv* 
-format containing just the cluster properties is also available. 
-A *Jupyter* notebook, *analyze_mPIXclusters.ipynb*, is provided which 
-illustrates an example analysis. 
+(file extension `.yml`) for later off-line analysis. A more compact version 
+in *.csv* format, containing just the cluster properties, is also available.  
+A *Jupyter* notebook, *analyze_mPIXclusters.ipynb*, illustrates an example 
+analysis based on such file formats.
 
-To test the software without access to a miniPIX device or without
+To test the software without access to a *miniPIX* device or without
 a radioactive source, a file with recorded data is provided. Use the
 option `--readfile data/BlackForestStone.yml.gz` to start a demonstration.
 Note that the analysis of the recorded pixel frames is done in real
-time and may take some time on slow computers. 
+time and may take some time on slow computers.
+
+### Parameter settings  
+The optimal choice of parameters, in particular the values of exposure time,
+overlay of frames for the graphical display depend very much on the use case.
+
+In scenarios with low rates aiming at a demonstration of the capabilities
+of a modern particle detector like the *miniPIX* for outreach purposes, it
+is most useful to mimic the behavior of a cloud chamber, i.e. particle traces
+appear, remain visible for some time an then disappear again. This can
+be achieved by setting a acquisition time of 0.2 s and an overlay of 10 frames.
+Particles tracks then remain on screen for 2 s before they disappear again.
+The command to run in this mode is:
+
+   > `run_mPIXdaq -a 0.2 -o10`
+
+If the goal is to efficiently record particle tracks with low read-out dead-time,
+it is not necessary to optimize the visual impression, because the graphical 
+display is only used to ensure the quality of the recorded data. To reduce
+processing overheads, the fraction of events being analyzed and displayed
+may be pre-scaled. In the example below, only every fourth frame is analyzed
+and displayed: 
+
+   > `run_mPIXdaq -a 0.5 -p4 -o1`
+
+In high-rate scenarios exceeding 100 particles/s the read-out efficiency
+for the miniPIX becomes a concern. The USB 2 transfer and 
+initialization overheads take about 25 ms per frame. In practice, 
+this means that about 20 frames/s of 25 ms exposure time each can be 
+transferred at a read-out dead-time of 50%. The number of objects per 
+frame should not exceed about 100 in oder to avoid overlaps between 
+clusters. So, in practice, signatures of 2000 particles/s can be handled,
+which is clearly sufficient for most laboratory experiments with rather
+weak radioactive sources that comply with radiation protection regulations. 
+
+Read-out of the miniPIX is fastest in callback mode, when the driver 
+is initialized to call a function for data retrieval whenever a new 
+frame is ready to be transferred. To receive *acq_count* frames, only
+one initialization step is necessary. The exposure time of each frame 
+is given by the value of *acq_time*. To achieve maximum read-out speed 
+for such a high-rate scenarios, start data-acquisition with the command: 
+
+> `run_mPIXdaq -a 0.025 -c50 -p10 -o1`
+
+With these settings, only one tenth of the frames is analyzed and displayed;
+the recorded frame rate is 20 Hz, while the read-out dead-time indeed turns 
+out to be 50% (measured on a Raspberry Pi 5).
+
+If higher higher read-out rates up to the nominal 40 frames/sec are needed,
+data can be recorded using the *Pixet* (basic) program delivered by 
+Advacam together with the device. Select tracking mode, the required
+exposure-time per frame and the number of frames from the graphical 
+interface, then press the record button, and after completion save 
+the acquired frames using the *save* button selecting *.clog* as the 
+file format. This format is understood by *mPIXdaq* and can be read in, 
+thus allowing you to perform cluster analysis and writing files in the 
+same formats as implemented in *mPIXdaq*.
 
 
 ## Implementation Details
 
 The default data acquisition is based on the function 
-*doSimpleIntegralAcquisition()* from  the *Advacam* *Python* API.
-A fixed number of frames (*acq_counts*) with an adjustable accumulation
-time (*acq_time*) are read from the miniPIX device and added up. 
+*doSimpleAcquisition()* from  the *Advacam* *Python* API in callback
+mode, i.e. *acq_counts* frames with an adjustable accumulation time *acq_time*
+ are read from the miniPIX device successively.  
 
-The chosen readout mode is *PX_TPXMODE_TOT*, where "ToT" means 
-"time over threshold". This quantity shows good proportionality to
-the deposited energy at high signal values, but exhibits a non-linear 
-behavior for small signals near the detection threshold  of the miniPIX. 
-Calibration constants are stored on the miniPIX device for each pixel, 
-which are used to provide deposited energies per pixel in units of keV. 
+The chosen readout mode is "ToT" ("time over threshold", *PX_TPXMODE_TOT*).
+This quantity shows good proportionality to the deposited energy at high 
+signal values, but exhibits a non-linear behavior for small signals near 
+the detection threshold  of the *miniPIX*. Calibration constants are stored 
+on the miniPIX device for each pixel, which are used to provide deposited 
+energies per pixel in units of keV. 
 
 The relevant libraries for device control are provided in directories
 `advacam_<arch>` for `x86_64` Linux, `arm32` and `arm64` and for 
-Macintosh arm64 amd MS Windows architectures. The contents of a 
+Macintosh arm64 and MS Windows architectures. The contents of a 
 typical directory is: 
 
 ```
@@ -227,28 +303,6 @@ The libraries may be downloaded from their web page,
 [ADVACAM DWONLOADS](https://advacam.com/downloads/). 
 They are provided here as *Python* packages for some platforms
 for convenience. 
-
-### Read-out options  
-In high-rate scenarios exceeding 100 particles/s the read-out efficiency
-for the miniPIX becomes a concern. The USB 2 transfer and 
-initialization overheads take about 25 ms per frame. In practice, 
-this means that about 20 frames/s of 25 ms exposure time each can be 
-transferred at a read-out dead-time of 50%. The number of objects per 
-frame should not exceed about 100 in oder to avoid overlaps between 
-clusters. So, in practice, signatures of 2000 particles/s can be handled,
-which is clearly sufficient for most laboratory experiments with rather
-weak radioactive sources limited by radiation protection rules. 
-
-Read-out of the miniPIX is fastest in call-back mode, when the
-driver is initialized to call a function for data retrieval whenever
-a new frame is ready to be transferred. The package supports this
-via the option *--callback_mode*. If this is used, only a single 
-initialization step for *acq_count* frames is necessary. The
-exposure time of each frame is given by the value of *acq_time*.
-To achieve maximum read-out speed for the scenario sketched above,
-the best options would be 
-
-> ``run_mPIXdaq --acq_time 25 --acq_count 50 --callback_mode``
 
 
 ## Data Analysis
@@ -269,32 +323,82 @@ The figure below shows the graphical display with a pixel image and
 the typical distributions of the pixel and cluster energies and the 
 number of pixels per cluster. The source used was a weakly radioactive
 stone from the Black Forest containing a small amount of Uranium and 
-its decay products. The pixel map shown in the figure was sampled 
-over a time of five seconds. The histogram in the lower-right
-corner shows how well the cluster types discriminate different types
-of radiation: α rays in the green band with relatively low numbers 
+its decay products. The pixel map shown in the figure was sampled over 
+a time of five seconds. The histogram in the lower-right corner 
+demonstrates that the cluster types of different types of radiation
+are well separated: α rays in the green band with relatively low numbers 
 of pixels per cluster, electrons (β) as long tracks with large numbers
 of pixels per cluster and rather low energies. Single pixels not 
-associated to clusters mostly originate from 𝛾 rays. Some of the electron 
+associated to clusters mostly originate from γ rays. Some of the electron 
 tracks  with typically low energies also stem from photon interactions 
 in the detector material (via the Compton process).
 
 ![The graphical display of miniPIXdaq](miniPIXdaq.png)
 
-The analysis shown here is suitable for low-rate scenarios, e.g.
-the analysis of natural radiation as emitted by minerals like
-Pitchblend (=Uraninit),  Columbit, Thorianit and others. Radon
-accumulated from the air in basement rooms on the surface
-of an electrostatically charged ballon also work fine. Therefore,
-the frame collection time is chosen to be on the order of seconds, 
+The frame collection time is chosen to be on the order of seconds, 
 so that analysis results can be displayed in real-time on 
 a sufficiently fast computer including the Raspberry Pi 5.
+This is suitable for investigations of natural radiation as emitted by 
+minerals like Pitchblend (=Uraninit),  Columbit, Thorianit and others. 
+Radon accumulated from the air in basement rooms on the surface
+of an electrostatically charged ballon also work fine.
 
 For applications at higher rates, the analysis may have to
-be done off-line by reading data from recorded files, or 
-multiple cores must be used for the analysis task. The option
-*--prescale* may be used to limit frame and cluster analysis
-to a subset of the recorded frames. 
+be done off-line by reading data from recorded files. The option
+*--prescale* can be used to limit frame and cluster analysis
+to a subset of the recorded frames while still allowing to record 
+all data to file with sufficiently low dead time.
+
+In a future version of this program an option to use multiple cores 
+for the analysis task may be provided. 
+
+### Output files and formats  
+
+*miniPIXdaq* offers the possibility to write raw or clustered data for 
+further off-line analysis, which is a valuable asset for use of the software 
+in physics laboratory courses. This feature enables students to develop 
+their own strategies for the analysis of data recorded in the student lab. 
+
+The default output-format is *yaml*, offering human readability, clear 
+structure and modularity of data blocks. Output files are written 
+sequentially as text files while data acquisition is progressing.
+Files may be compressed using *gzip* or *zip* to obtain more compact 
+representations of the recorded data.
+
+**Frame data** and **cluster data** including some meta data are stored 
+in *yaml* structures with the keys 
+*meta_data:*, *deviceInfo:*, *bad_pixels:* and *eor_summary:*.
+Frame or cluster data are stored as lists of pairs of pixel indices 
+and pixel energies for all pixels with non-zero energy under the keys
+*frame_data:* or *cluster_data:*, respectively. These files can be loaded 
+into a *Python* dictionary using the python code   
+  >  `yaml_dict = yaml.load(open('<filename>', 'r'), Loader=yaml.CLoader)`  
+
+and frame or cluster data unpacked into a *Python* list via  
+  >   `list_of_framedata = yaml_dict["frame_data"]`  or  
+  >   `list_of_clusterdata = yaml_dict["cluster_data"]`, respectively.
+
+Frame data in text form or as *zip*ed or *gzip*ed files can be used as 
+input to *mPIXdaq* via the '-r' or '--readfile' options. 
+
+*list_of_clusterdata* is a list of two lists, the first one containing
+cluster properties and the second one indices and energies of contributing
+pixels, i.e.  
+  >   `list_of_clusterproperties[i] = yaml_dict["cluster_data"][i][0]` and   
+  >   `list_of_clusterpixels[i] = yaml_dict["cluster_data"][i][1]`,
+
+A *jupyter* notebook *analyze_mPIXclusters.ipynb* is distributed as part of the 
+package and illustrates how to read and interpret cluster data.
+
+The keys of the variables in *list_of_clusterproperties* are
+  > ['time', 'x_mean', 'y_mean', 'n_pix', 'energy', 'var_mx', 'var_mn', 'angle', 'xE_mean', 'yE_mean', 'varE_mx', 'varE_mn']
+
+It is also possible to store the cluster properties in simple *.csv* format by
+explicitly specifying the file extension:
+  `run_mPIXdaq <options> -w <name>_clusters.csv`. 
+
+Histograms displayed in the on-line graphical display may be saved using
+the control buttons in the *matplotlib* window. 
 
 
 ## Sensor Details
@@ -325,8 +429,8 @@ which is optionally applied to obtain pixel readings in units of keV.
 The calibration is reliable up to pixel energies of one MeV. 
 Higher pixel energies may result when frames with short acquisition 
 time are summed up. For details, see the article by J. Jakubek, 
-*Precise energy calibration of pixel detector working in time-over-threshold
-mode*, NIM A 633 (2011), 5262-5265*.
+*Precise energy calibration of pixel detector working in 
+time-over-threshold mode*, NIM A 633 (2011), 5262-5265*.
 
 
 ## Package Structure
@@ -358,7 +462,7 @@ Details on the interfaces are given below.
 
 ```
 class miniPIXdaq:
-    """Initialize, readout miniPIX device and store data
+    """Initialize and readout miniPIX device
 
     After initialization, the __call__() method of this class is executed
     in an infinite loop, storing data from the device in a ring buffer.
@@ -368,8 +472,8 @@ class miniPIXdaq:
 
     Args:
 
-      - ac_count: number of frames to overlay
-      - ac_time: acquisition time
+      - ac_count: number of frames to read successively
+      - ac_time: acquisition (=exposure) time per frame
 
     Queues for communication and synchronization
 
@@ -395,15 +499,17 @@ class frameAnalyzer:
         (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) 
       with cluster properties
 
-    Helper functions to store analysis results are include as static methods
+    Helper functions to store analysis results are included as static methods
 
     Another static method, cluster_summary() is particularly useful for on-line
     monitoring of incoming data and provides a summary of the properties
     of clusters in a pixel frame, returning
       - n_clusters: number of multi-pixel clusters
       - n_cpixels: number of pixels per cluster
-      - circularity: circularity per cluster (ranging from 0. for linear, 1. for circular)
-      - flatness:  ratio of maximum variances of pixel and energy distributions in clusters
+      - circularity: circularity per cluster (ranging from 0. for linear, 1. for
+        circular)
+      - flatness:  ratio of maximum variances of pixel and energy distributions
+        in clusters
       - cluster_energies: energy per cluster
       - single_energies: energies in single pixels
 ```
@@ -413,7 +519,7 @@ class frameAnalyzer:
   """Display of miniPIX frames and histograms for low-rate scenarios,
   where on-line analysis is possible and animated graphs are meaningful
 
-  Animated graph of (overlayed) pixel images, number of clusters per frame
+  Animated graph of (overlaid) pixel images, number of clusters per frame
   and histograms of cluster properties
     
     Args:
@@ -423,8 +529,7 @@ class frameAnalyzer:
     - circ: circularity of "round" clusters (0. - 1.)
     - flat: flatness of energy distribution of pixels in clusters (0. - 1.)
     - acq_time: accumulation time per read-out frame
-  """
-
+    - prescale: prescale factor for frame analysis
 ``` 
 
 Objects of these classes are instantiated by the class `runDAQ`.  
@@ -433,7 +538,7 @@ as already described above.
 
 ```
   class runDAQ:
-     """run miniPIX data acquisition, analysis and real-time graphics
+     """run miniPIX data acquisition, analysis and real-time graphics and data storage
 
   class to handle:
 
@@ -441,8 +546,7 @@ as already described above.
     - initialization of miniPIX device of input file
     - real-time analysis of data frames
     - animated figures to show a live view of incoming data
-    - event loop controlling data acquisition, data output to file
-      and graphical display
+    - event loop controlling data acquisition, data output to file and graphical display
     """
 ```
 
@@ -452,7 +556,7 @@ efficient and fast animation using methods from `matplotlib.pyplot`.
 ```
 class bhist:
     """one-dimensional histogram for animation, based on bar graph
-    supports multiple classes as stacked histogram
+    supports multiple data classes as stacked histogram
 
     Args:
         * data: tuple of arrays to be histogrammed
@@ -482,8 +586,9 @@ class scatterplot:
 ```
 
 A package script `run_mPIXdaq` is provided as an example to tie everything 
-together in a running program. Because the ADVACAM *Python* interface 
-(`pypixet.so`) expects C-libraries and configuration files in the very same directory as the Python interface *pypixet.so* itself, some tricky manipulation
+together into a running program. Because the ADVACAM *Python* interface 
+(`pypixet.so`) expects C-libraries and configuration files in the very same 
+directory as the Python interface *pypixet.so* itself, some tricky manipulation
 of the environment variable `LD_LIBRAREY_PATH` is needed to ensure that all
 libraries are loaded and the *miniPIX* is correctly initialized. 
 

@@ -43,6 +43,7 @@ LICENSE
 import argparse
 import os
 import sys
+import re
 import pathlib
 import time
 import yaml
@@ -140,9 +141,8 @@ class miniPIXdaq:
 
     Args:
 
-      - ac_count: number of frames to overlay
-      - ac_time: acquisition time
-      - callback: bool, running in callback mode if True
+      - ac_count: number of frames to read successively
+      - ac_time: acquisition (=exposure) time per frame
 
     Queue for communication and synchronization
 
@@ -154,7 +154,7 @@ class miniPIXdaq:
 
     """
 
-    def __init__(self, ac_count=10, ac_time=0.1, callback=False):
+    def __init__(self, ac_count=10, ac_time=0.1):
         """initialize miniPIX device and set up data acquisition"""
 
         # no device yet
@@ -197,10 +197,9 @@ class miniPIXdaq:
             print("!!! Could not enable device calibration")
         else:
             print("*==* running in ToT mode converted to keV")
-        # parameters controlling data acquisition
 
+        # parameters controlling data acquisition
         #  -  ac_count, ac_time, fileType, fileName
-        #     if ac_count>1: frame data is available only from last frame
         self.ac_count = ac_count
         self.ac_time = ac_time
 
@@ -210,14 +209,8 @@ class miniPIXdaq:
         self._w_idx = 0
 
         # Queue for synchronization & data transfer from buffer,
-        #    with fewer slots than buffers to enforce blocking if no buffer space left
+        #    with fewer slots than buffers to enforce blocking if no buffer space is left
         self.dataQ = Queue(self.Nbuf - 2)
-
-        self.callback_mode = callback
-        if self.callback_mode:
-            # register call-back function
-            self.dev.registerEvent(self.pixet.PX_EVENT_ACQ_FINISHED, 0, self.clb_acq_done)
-            self.rc_clb = None  # continuous daq via callback not yet initialized
 
     def get_device_info(self):
         """get and store device parameters in dictionary"""
@@ -276,41 +269,35 @@ class miniPIXdaq:
 
         Args:
 
-            n: frame number
+            n: number of finished frames
         """
+        # get frame and store in ring buffer
+        frame = self.dev.lastAcqFrameRefInc()
         if not mpixControl.endEvent.is_set():
-            # get frame and store in ring buffer
-            frame = self.dev.lastAcqFrameRefInc()
+            # store data while running
             self.fBuffer[self._w_idx, :] = np.asarray(frame.data())
-            frame.destroy()
             # remove noisy pixels from (linear) data frame based on bad-pixel list
             if mpixControl.badpixel_list is not None:
                 self.fBuffer[self._w_idx][mpixControl.badpixel_list] = -1
             self.dataQ.put(self._w_idx)
             self._w_idx = self._w_idx + 1 if self._w_idx < self.Nbuf - 1 else 0
+        frame.destroy()
 
     def __call__(self):
-        """Read *ac_count* frames with *ac_time* accumulation time each and add all up;
-        return pointer to buffer data via Queue
+        """Read *ac_count* frames with *ac_time* exposure time each;
+        return pointer to data in buffer via Queue
         """
-        if self.callback_mode:
-            # callback mode is faster if ac_count > 1
-            while not mpixControl.endEvent.is_set():  # keep running while active
-                # read ac_count individual frames in one burst
-                self.rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time, self.pixet.PX_FTYPE_NONE, "")
-                # self.rc_clb = self.dev.doContinuousAcquisition(self.ac_count, self.ac_time, self.pixet.PX_ACQMODE_CONTINUOUS)
-                if self.rc_clb != 0:
-                    exit(f"!!! miniPIX error setting up callback, return code {self.rc_clb}")
-                    self.dataQ.put(None)
-        else:  # use polling mode (only marginally slower)
-            while not mpixControl.endEvent.is_set():
-                # add ac_count frames into one frame of ac_count * ac_time duration
-                rc = self.dev.doSimpleIntegralAcquisition(self.ac_count, self.ac_time, self.pixet.PX_FTYPE_NONE, "")
-                if rc != 0:
-                    print("!!! miniPIX Acquisition error, return code ", rc)
-                    self.dataQ.put(None)
-                else:
-                    self.clb_acq_done(self.ac_count)  # retrieve data and put in buffer
+        # register call-back function
+        self.dev.registerEvent(self.pixet.PX_EVENT_ACQ_FINISHED, 0, self.clb_acq_done)
+
+        while not mpixControl.endEvent.is_set():  # keep running while active
+            # read ac_count individual frames in one burst
+            rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time, self.pixet.PX_FTYPE_NONE, "")
+            if rc_clb != 0:
+                exit(f"!!! miniPIX error setting up callback, return code {rc_clb}")
+
+        print("miniPIXdaq: endEvent seen")
+
         self.pixet.exitPixet()
 
     def __del__(self):
@@ -330,7 +317,7 @@ class frameAnalyzer:
             (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn)
           with cluster properties
 
-        Helper functions to store analysis results are include as static methods
+        Helper functions to store analysis results are included as static methods
 
         Another static method, cluster_summary() is particularly useful for on-line
         monitoring of incoming data and provides a summary of the properties
@@ -694,7 +681,7 @@ class miniPIXvis:
         """call-back for matplotlib 'close_event'"""
         mpixControl.mplActive.clear()
 
-    def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0):
+    def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, prescale=1):
         """initialize figure with pixel image, rate history and two histograms and a scatter plot
 
         Args:
@@ -704,6 +691,7 @@ class miniPIXvis:
            - circ: circularity of "round" clusters (0. - 1.)
            - flat: flatness of energy distribution of pixels in clusters (0. - 1.)
            - acq_time: accumulation time per read-out frame
+           - prescale: prescale factor for frame analysis
         """
 
         # sensor properties
@@ -719,6 +707,7 @@ class miniPIXvis:
         self.flatness_cut = flat
         self.unit = unit
         self.acq_time = acq_time
+        self.prescale = prescale
 
         # maximum number of frames in scatter plot
         self.max_n_frames_for_scatter_plot = 5000
@@ -777,10 +766,12 @@ class miniPIXvis:
         self.img = self.axim.imshow(np.zeros((self.npx, self.npx)), origin="lower", cmap='hot', norm=LogNorm(vmin=self.vmin, vmax=vmax))
         cbar = self.fig.colorbar(self.img, shrink=0.6, aspect=40, pad=-0.0375)
         self.img.set_clim(vmin=self.vmin, vmax=vmax)
-        # cbar.set_label("Energy " + unit, loc="top", labelpad=-5 )
+        # cbar.set_label("Energy " + unit, loc="top", labelpad=-5
         txt_overlay = f"overlay of {int(self.n_overlay)} frames"
         if self.acq_time is not None and self.acq_time > 0.0:
             txt_overlay = txt_overlay + f", acquisition time {self.acq_time} s per frame"
+        if self.prescale != 1:
+            txt_overlay = txt_overlay + f", prescaling factor {self.prescale}"
         self.axim.text(0.01, -0.06, txt_overlay, transform=self.axim.transAxes, color="royalblue")
         self.im_text = self.axim.text(0.02, -0.085, "#", transform=self.axim.transAxes, color="orangered", alpha=0.75)
         #  show detector geometry
@@ -898,7 +889,6 @@ class miniPIXvis:
         # boolean indices for linear and circular, spiky objects
         is_round = circularity[:n_clusters] > self.circularity_cut
         is_flat = flatness[:n_clusters] > self.flatness_cut
-
         is_alpha = is_round & ~is_flat
 
         # update histogram 1 with pixel energies
@@ -1206,41 +1196,9 @@ class scatterplot:
             self.gr[_ic].set(data=(self.bcntx[_xidx] + self.pofx[_ic], self.bcnty[_yidx] + self.pofy[_ic]))
 
 
-# function to read frame data in advacam txt format
-def decode_AdvacamFormat(file):
-    """Read data in Advacam .txt format and return list of pixel frames
-
-    A frame contains lines with pairs of pixel number and pixel value;
-    frames are separated by a line containing a '#'
-
-    Args:
-    - file: file handle
-    """
-
-    frames = []
-    frame = []
-
-    while True:
-        _l = file.readline()
-        if not _l:
-            break
-        if isinstance(_l, bytes):
-            _l = _l.decode()  # needed for gzip returninb bytes objects
-        if _l == '#\n':  # end of frame
-            frames.append(frame)  # append completed frame to list of frames
-            frame = []
-        else:
-            # add pixel number and value to current pixel list
-            frame.append([int(_l.split('\t')[0]), int(_l.split('\t')[1])])
-    frames.append(frame)  # append last frame
-
-    file.close()
-    return frames
-
-
 # - class tying all of the above together - - - - - - - - - -
 class runDAQ:
-    """run miniPIX data acquisition, analysis and real-time graphics
+    """run miniPIX data acquisition, analysis and real-time graphics and data storage
 
     class to handle:
 
@@ -1248,8 +1206,7 @@ class runDAQ:
         - initialization of miniPIX device of input file
         - real-time analysis of data frames
         - animated figures to show a live view of incoming data
-        - event loop controlling data acquisition, data output to file
-          and graphical display
+        - event loop controlling data acquisition, data output to file and graphical display
     """
 
     def __init__(self, wd_path=None):
@@ -1270,17 +1227,16 @@ class runDAQ:
         parser = argparse.ArgumentParser(description="read, analyze, display and histogram data from miniPIX device")
         parser.add_argument('-v', '--verbosity', type=int, default=1, help='verbosity level (1)')
         parser.add_argument('-o', '--overlay', type=int, default=10, help='number of frames to overlay in graph (10)')
-        parser.add_argument('-a', '--acq_time', type=float, default=0.5, help='acquisition time/frame (0.5)')
-        parser.add_argument('-c', '--acq_count', type=int, default=1, help='number of frames to add (1)')
+        parser.add_argument('-a', '--acq_time', type=float, default=0.5, help='acquisition time/frame in seconds (0.5)')
+        parser.add_argument('-c', '--acq_count', type=int, default=20, help='frame count for readout via callback (20)')
         parser.add_argument('-f', '--file', type=str, default='', help='file to store frame data')
-        parser.add_argument('-w', '--writefile', type=str, default='', help='csv file to write cluster data')
+        parser.add_argument('-w', '--writefile', type=str, default='', help='file to write cluster data')
         parser.add_argument('-t', '--time', type=int, default=36000, help='run time in seconds (36000)')
-        parser.add_argument('--circularity_cut', type=float, default=0.5, help='cut on circularity for alpha detection')
-        parser.add_argument('--flatness_cut', type=float, default=0.4, help='cut on flatness for alpha detection')
+        parser.add_argument('--circularity_cut', type=float, default=0.5, help='cut on circularity for alpha detection (0.5)')
+        parser.add_argument('--flatness_cut', type=float, default=0.6, help='cut on flatness for alpha detection (0.6)')
         parser.add_argument('-p', '--prescale', type=int, default=1, help='prescaling factor for frame analysis')
         parser.add_argument('-r', '--readfile', type=str, default='', help='file to read frame data')
         parser.add_argument('-b', '--badpixels', type=str, default='', help='file with bad pixels to mask')
-        parser.add_argument('--callback_mode', action='store_true', help='run pypixet in callback-mode (! experimental)')
 
         args = parser.parse_args()
         timestamp = time.strftime('%y%m%d-%H%M', time.localtime())
@@ -1301,7 +1257,6 @@ class runDAQ:
         self.flatness_cut = args.flatness_cut
         self.run_time = args.time
         self.prescale_analysis = args.prescale
-        self.callback_mode = args.callback_mode
         self.write_mode = "list"  # write pixel list, alternative "2d"
 
         # - conditional import
@@ -1312,16 +1267,10 @@ class runDAQ:
         if self.verbosity > 0:
             print(f"\n*==* script {sys.argv[0]} executing in working directory {self.wd_path}")
 
-        # - check (and fix) input consistency
-        if self.cluster_filename is not None and self.prescale_analysis != 1:
-            self.prescale_analysis = 1
-            print(f"!!! prescaling set to {self.prescale_analysis} to write cluster infomation for all frames")
-
         # - load pypixet library and connect to miniPIX
         if self.read_filename is None:
-            self.tot_acq_time = self.acq_time if self.callback_mode else self.acq_count * self.acq_time
             # initialize data acquisition object
-            self.daq = miniPIXdaq(self.acq_count, self.acq_time, callback=self.callback_mode)
+            self.daq = miniPIXdaq(self.acq_count, self.acq_time)
             if self.daq.dev is None:
                 _a = input("  Problem with miniPIX device - read data from file ? (y/n) > ")
                 if _a in {'y', 'Y', 'j', 'J'}:
@@ -1344,11 +1293,8 @@ class runDAQ:
                     self.daq.print_device_info()
                 if self.verbosity > 0:
                     print()
-                    if self.callback_mode:
-                        print(f"     -> reading frames of {self.acq_time} s duration in callback mode")
-                    else:
-                        print(f"     -> reading frames of {self.acq_count} x {self.acq_time} s = {self.tot_acq_time} s duration")
-                    print(f"     -> graphics overlay of {self.n_overlay} frames with {self.tot_acq_time} s")
+                    print(f"     -> reading frames of {self.acq_time} s duration")
+                    print(f"     -> graphics overlay of {self.n_overlay} frames with {self.acq_time} s")
                     if self.prescale_analysis != 1:
                         print(f"      * analysis prescaling factor {self.prescale_analysis}")
 
@@ -1429,9 +1375,18 @@ class runDAQ:
 
         # set-up frame analyzer
         self.frameAna = frameAnalyzer()
+        if self.cluster_filename is not None and self.prescale_analysis != 1:
+            print(f"*!!* analysis prescaling disabled to write cluster information for all frames")
 
         # initialize visualizer
-        self.mpixvis = miniPIXvis(nover=self.n_overlay, unit=self.unit, circ=self.circularity_cut, acq_time=self.tot_acq_time)
+        self.mpixvis = miniPIXvis(
+            nover=self.n_overlay,
+            unit=self.unit,
+            circ=self.circularity_cut,
+            flat=self.flatness_cut,
+            acq_time=self.acq_time,
+            prescale=self.prescale_analysis,
+        )
 
     def decode_yml(self, d):
         """Read data from yaml dictionary (the default file format of mPIXdaq)"""
@@ -1442,6 +1397,71 @@ class runDAQ:
             mpixControl.deviceInfo = d["deviceInfo"]
         if "badPixels" in d.keys():
             mpixControl.badpixel_list = d["badPixels"]
+
+    # function to read frame data in advacam  .clog
+    @staticmethod
+    def decode_Advacam_clog(file):
+        """Read data in Advacam .clog format and return list of pixel frames
+
+        Args:
+          - file: file handle
+        """
+
+        width = mpixControl.deviceInfo["width"]
+        frames = []
+        frame = []
+        while True:
+            _l = file.readline()
+            if not _l:
+                break
+            if isinstance(_l, bytes):
+                _l = _l.decode()  # needed for gzip returninf bytes objects
+            if _l == '':  # skip empty lines between frames
+                pass
+            elif _l[0:5] == "Frame":  # new start-of-frame found
+                if frame != []:
+                    frames.append(frame)
+                    frame = []
+            elif _l[0] == '[':  # new cluster
+                _l = re.sub(r"[^0-9, -, \[, \], \.]", '', _l.replace(', ', ','))  # only leave valid chars before eval()
+                for _p in _l.split():
+                    _pxl = eval(_p)
+                    frame.append([int(_pxl[0] + _pxl[1] * width), int(_pxl[2])])
+        frames.append(frame)  # append last frame
+        file.close()
+        return frames
+
+    # function to read frame data in advacam .txt (sparse matrix) format
+    @staticmethod
+    def decode_Advacam_txt(file):
+        """Read data in Advacam .txt (sparse matrix) format and return list of pixel frames
+
+        A frame contains lines with pairs of pixel number and pixel value;
+        frames are separated by a line containing a '#'
+
+        Args:
+        - file: file handle
+        """
+
+        frames = []
+        frame = []
+
+        while True:
+            _l = file.readline()
+            if not _l:
+                break
+            if isinstance(_l, bytes):
+                _l = _l.decode()  # needed for gzip returninf bytes objects
+            if _l == '#\n':  # end of frame
+                frames.append(frame)  # append completed frame to list of frames
+                frame = []
+            else:
+                # add pixel number and value to current pixel list
+                frame.append([int(_l.split('\t')[0]), int(_l.split('\t')[1])])
+        frames.append(frame)  # append last frame
+
+        file.close()
+        return frames
 
     def read_frames_from_file(self):
         """Read frame data from file
@@ -1455,7 +1475,7 @@ class runDAQ:
 
         - fdata: 2d array or list of [pixel number, value]
         - read_mode:  2d or list
-        - meta-data (daq params, device info and bad pixels) if inpt is yaml
+        - meta-data (daq params, device info and bad pixels) if input is yaml
         """
 
         if self.verbosity > 0:
@@ -1464,7 +1484,8 @@ class runDAQ:
         suffix = pathlib.Path(self.read_filename).suffix
         name = pathlib.Path(self.read_filename).stem
         suffix2 = pathlib.Path(name).suffix
-        if suffix == '.yml' or suffix2 == '.yml' or suffix == '.txt' or suffix2 == '.txt':
+        suffixes_list_mode = {'.yml', '.txt', '.clog'}
+        if suffix in suffixes_list_mode or suffix2 in suffixes_list_mode:
             self.read_mode = 'list'
         elif suffix == '.npy' or suffix2 == '.npy':
             self.read_mode = '2d'
@@ -1482,7 +1503,10 @@ class runDAQ:
                 self.decode_yml(yaml.load(_f, Loader=yaml.CLoader))
         elif suffix == ".txt":
             with open(self.read_filename, 'r') as _f:
-                self.fdata = decode_AdvacamFormat(_f)
+                self.fdata = self.decode_Advacam_txt(_f)
+        elif suffix == ".clog":
+            with open(self.read_filename, 'r') as _f:
+                self.fdata = self.decode_Advacam_clog(_f)
         # read compressed input files
         elif suffix == ".gz":
             _file = gzip.GzipFile(self.read_filename, mode='r')
@@ -1491,7 +1515,9 @@ class runDAQ:
             elif suffix2 == '.yml':
                 self.decode_yml(yaml.load(_file, Loader=yaml.CLoader))
             elif suffix2 == '.txt':
-                self.fdata = decode_AdvacamFormat(_file)
+                self.fdata = self.decode_Advacam_txt(_file)
+            elif suffix2 == '.clog':
+                self.fdata = self.decode_Advacam_clog(_file)
         elif suffix == ".zip":
             zf = zipfile.ZipFile(self.read_filename, 'r')
             fnam = zf.namelist()[0]
@@ -1500,31 +1526,30 @@ class runDAQ:
             if suffix2 == '.yml':
                 self.decode_yml(yaml.load(_file, Loader=yaml.CLoader))  # assume one .yml file in archive
             elif suffix2 == '.txt':
-                self.fdata = decode_AdvacamFormat(_file)
+                self.fdata = self.decode_Advacam_txt(_file)
+            elif suffix2 == '.clog':
+                self.fdata = self.decode_Advacam_clog(_file)
             else:
                 self.fdata = np.load(_file)
-        #
+
         # determine meta-data
-        if self.read_mode == '2d':  # assume data is 256x256 pixels in keV per pixel
+        width = mpixControl.deviceInfo["width"]
+        if self.read_mode == '2d':
             shape = self.fdata.shape
-            if len(shape) < 3 or shape[1] != 256:
-                exit(f"unexpected shape {shape} of array, expected 256x256")
-            elif shape[1] != 256:
-                exit(f"unexpected shape {shape} of array, expected 256x256")
+            if len(shape) < 3 or shape[1] != width:
+                exit(f"unexpected shape {shape} of array, expected {width}x{width}")
+            elif shape[1] != width:
+                exit(f"unexpected shape {shape} of array, expected {width}x{width}")
             self.npx = shape[1]
-            self.acq_time = 0.0  # acquitition time unknown (not stored in npy file)
-            self.tot_acq_time = 0.0
-        elif suffix == '.txt' or suffix2 == ".txt":
-            self.npx = 256
-            self.acq_time = 0.0  # acquitition time unknown (not stored in .txt file)
-            self.tot_acq_time = 0.0
+            self.acq_time = 0.0  # acquisition time unknown (not stored in npy file)
+        elif suffix == '.txt' or suffix2 == ".txt" or suffix == '.clog' or suffix2 == '.clog':
+            self.npx = width
+            self.acq_time = 0.0  # acquisition time unknown (not stored in .txt or .clog file)
         else:  # assume list of pixel number and energy value pairs + meta data
             self.acq_time = self.mdata['acq_time']
             self.acq_count = self.mdata['acq_count']
             self.npx = self.mdata['npixels_x']
-            self.tot_acq_time = self.acq_count * self.acq_time
         self.unit = "(keV)"
-        return
 
     def __call__(self):
         """run daq loop"""
@@ -1547,7 +1572,7 @@ class runDAQ:
 
         # start daq loop
         t_start = time.time()
-        print("\n" + 15 * ' ' + "\033[36m type 'E<ret>' or close graphics window to end" + "\033[31m", end='\r')
+        print("\n" + 25 * ' ' + "\033[36m type 'E<ret>' or close graphics window to end" + "\033[31m", end='\r')
         try:
             while (dt_active < self.run_time) and mpixControl.mplActive.is_set() and mpixControl.mpixActive.is_set():
                 if self.read_filename is None:
@@ -1555,13 +1580,12 @@ class runDAQ:
                     timestamp = time.time() - t_start
                     frame[:] = self.daq.fBuffer[_idx]
                     frame2d = frame.reshape(self.npx, self.npx)
-                    dt_alive += self.acq_time if self.callback_mode else self.acq_count * self.acq_time
+                    dt_alive += self.acq_time
                     i_frame += 1
                 else:  # from array in memory (as read from file)
-                    timestamp = i_frame * self.tot_acq_time
+                    timestamp = i_frame * self.acq_time
                     i_frame += 1
                     if i_frame > self.n_frames_in_file:
-                        print("\033[36m\n" + 20 * ' ' + "'end-of-file - type <ret> to terminate")
                         break
                     if self.read_mode == 'list':
                         frame[:] = 0
@@ -1574,7 +1598,13 @@ class runDAQ:
                         frame2d = self.fdata[i_frame - 1]
                         frame = np.int32(frame2d.reshape(self.npx * self.npx))
                     if self.prescale_analysis == 1:
-                        time.sleep(0.2)  # gives less hectic impression in play-back mode
+                        if self.acq_time > 0.0:  # wait between frames for better impression in play-back mode
+                            time.sleep(self.acq_time)
+                        else:
+                            time.sleep(0.2)
+                    # mask bad pixels if requested
+                    if self.fname_badpixels != '':
+                        frame[mpixControl.badpixel_list] = -1
 
                 if self.out_file_yml is not None:
                     pixel_idxs = np.argwhere(frame > 0)
@@ -1588,8 +1618,9 @@ class runDAQ:
                         npa.append(np.array([frame2d]))
 
                 # further process (subset of) frames (given by prescaling factor)
-                if (i_frame - 1) % self.prescale_analysis == 0:
-                    # analyze frame and retrieve result
+                do_processing = (i_frame - 1) % self.prescale_analysis == 0
+                if self.cluster_filename is not None or do_processing:
+                    # analyze frame and retrieve result if
                     clusters, clustered_pixels = self.frameAna(frame2d)
                     # store analysis results (if requested)
                     if clusters is not None:
@@ -1597,7 +1628,9 @@ class runDAQ:
                             self.frameAna.write_csv(self.csvfile, timestamp, clusters)
                         if self.clusterfile is not None:
                             self.frameAna.write_clusters(self.clusterfile, timestamp, frame, clusters, clustered_pixels)
-                    # animated visualization
+
+                if do_processing:
+                    # animated visualization for prescaled fraction of events
                     cluster_summary = frameAnalyzer.get_cluster_summary(clusters)
                     self.mpixvis(frame2d, cluster_summary, dt_alive)
                 # -- endif  analysis and visualization
@@ -1608,25 +1641,35 @@ class runDAQ:
                         mpixControl.mpixActive.clear()
                 #    # heart-beat for console
                 dt_active = time.time() - t_start
-                print(f"  #{i_frame}  {dt_active:.0f}s", end="\r")
+                print(f"  #{i_frame}  {dt_active:.0f}s  {i_frame / dt_active:0.1f}fps", end="\r")
 
         except KeyboardInterrupt:
             print("\n keyboard interrupt ")
         except Exception as e:
-            print("\n excpetion in daq loop: ", str(e))
+            print("\n exception in daq loop: ", str(e))
 
         finally:
-            # end daq loop, print reason for end and clean up
-            if not mpixControl.mpixActive.is_set():
-                print("\033[36m\n" + 20 * ' ' + "'E'nd command received", end='')
-            elif not mpixControl.mplActive.is_set():
-                print("\033[36m\n" + 20 * ' ' + " Graphics window closed", end='')
-            elif dt_active > self.run_time:
-                print("\033[36m\n" + 20 * ' ' + f"end after {dt_active:.1f} s", end='')
+            if not mpixControl.mplActive.is_set():
+                mpixControl.mpixActive.clear()
+                print("\033[36m\n" + 20 * ' ' + " Graphics window closed, tpye <ret> ", end='')
+            else:
+                # end daq loop, print reason for end and clean up
+                if not mpixControl.mpixActive.is_set():
+                    print("\033[36m\n" + 20 * ' ' + "'E'nd command received, type <ret> ", end='')
+                elif dt_active > self.run_time:
+                    mpixControl.mpixActive.clear()
+                    print("\033[36m\n" + 20 * ' ' + f"end after {dt_active:.1f} s, type <ret> ", end='')
+                elif self.read_filename is not None:
+                    mpixControl.mpixActive.clear()
+                    print("\033[36m\n" + 25 * ' ' + "'end-of-file reached, type <ret> ", end='')
+                # wait for user input while keeping graphics window active
+                _ = input(15 * ' ' + "  - type <ret> to terminate graphics window ->> ")
 
-            mpixControl.mpixActive.clear()
             if self.read_filename is None:
                 mpixControl.endEvent.set()
+                # drain dataQ of remaining events
+                while not self.daq.dataQ.empty():
+                    _ = self.daq.dataQ.get()
 
             # finish and close all output files
             eor_dict = dict(eor_data=dict(Nframes=i_frame, Twall=round(dt_active, 1), Talive=round(dt_alive, 1)))
@@ -1647,9 +1690,12 @@ class runDAQ:
             time.sleep(1.5)  # give time for processes to finish
 
             if self.read_filename is None:
-                pypixet.exit()  # shut-down pypixet
+                # last chance to drain dataQ
+                while not self.daq.dataQ.empty():
+                    _ = self.daq.dataQ.get()
+                # shut-down pypixet
+                pypixet.exit()
 
-            print(10 * ' ' + "  - type <ret> to terminate ->> ", end='')
             print()
             sys.exit(0)
 
