@@ -19,4 +19,7 @@
   - reading from files now sequential for .yml, .txt and .clog
   
   - added decoder for mPIX cluster files
-  
+
+  - added Paused state
+
+  - added GUI Control and option to remove keyboard control
