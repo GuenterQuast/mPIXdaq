@@ -45,7 +45,6 @@ import argparse
 import gzip
 import os
 import pathlib
-from queue import Queue
 import re
 import sys
 import time
@@ -55,8 +54,8 @@ import zipfile
 #
 # special package requirements
 import numpy as np
-import multiprocessing as mp
-from threading import Thread, Event
+from multiprocessing import Queue, Event, Process
+from threading import Thread
 from scipy import ndimage
 
 import matplotlib as mpl
@@ -110,13 +109,13 @@ class mpixControl:
     """Provides global variables containing Device Information
     as well as  Queues, Events and methods to control threads"""
 
-    runActive = mp.Event()  # run active
-    mpixActive = mp.Event()  # mPIX active
-    endEvent = mp.Event()  # end signal for all processes
-    mplActive = mp.Event()  # set while interactive plotting is active
+    runActive = Event()  # run active
+    mpixActive = Event()  # mPIX active
+    endEvent = Event()  # end signal for all processes
+    mplActive = Event()  # set while interactive plotting is active
 
-    cmdQ = mp.Queue()
-    statQ = mp.Queue()
+    cmdQ = Queue()
+    statQ = Queue()
 
     # set default device information (assuming a miniPIX EDU is connected)
     #          overwritten when connecting a device or by deviceInfo block from input file
@@ -150,11 +149,9 @@ class mpixControl:
 
         if mpixControl.gui_control:  # start a background process for controlGUI
             # define dict for up to 8 buttons, key=name, values = [position, command]
-            button_dict = {"End": [7, "E"], "Pause": [5, "P"], "Res": [4, "R"]}
+            button_dict = {"End": [5, "E"], "Pause": [3, "P"], "Resume": [2, "R"]}
             # queue for status text
-            self.guiProc = mp.Process(
-                name="ControlGUI", target=run_controlGUI, args=(mpixControl.cmdQ, "miniPIX DAQ", mpixControl.statQ, button_dict)
-            )
+            self.guiProc = Process(name="ControlGUI", target=run_controlGUI, args=(mpixControl.cmdQ, "miniPIX DAQ", mpixControl.statQ, button_dict))
             self.guiProc.start()
 
     def __del__(self):
@@ -1433,8 +1430,13 @@ class runDAQ:
         parser.add_argument('-p', '--prescale', type=int, default=1, help='prescaling factor for frame analysis')
         parser.add_argument('-r', '--readfile', type=str, default='', help='file to read frame data')
         parser.add_argument('-b', '--badpixels', type=str, default='', help='file with bad pixels to mask')
+        parser.add_argument('--kbdControl', action='store_true', default=True, help='switch on keyboard contol (on)')
+        parser.add_argument('--no-kbdControl', dest='kbdControl', action='store_false', help='switch off keyboard control')
+        parser.add_argument('--guiControl', action='store_true', default=True, help='switch on gui control')
+        parser.add_argument('--no-guiControl', dest='guiControl', action='store_false', help='switch off gui control')
 
         args = parser.parse_args()
+
         timestamp = time.strftime('%y%m%d-%H%M', time.localtime())
 
         # - set options
@@ -1458,8 +1460,8 @@ class runDAQ:
         # set global daq parameters
         mpixControl.daqSettings['acq_time'] = self.acq_time
         mpixControl.daqSettings['acq_count'] = self.acq_count
-        mpixControl.kbd_control = True  # enable keyboard control
-        mpixControl.gui_control = True  # enable control GUI
+        mpixControl.kbd_control = args.kbdControl  # switch keyboard control on/of
+        mpixControl.gui_control = args.guiControl  # disable/enable control on/of
 
         # - conditional import
         if self.out_filename is not None and '.npy' in self.out_filename:
@@ -1727,7 +1729,7 @@ class runDAQ:
         if mpixControl.kbd_control:
             print("\n" + 25 * ' ' + "\033[36m type 'E<ret>' or close graphics window to end" + "\033[31m", end='\r')
         try:
-            while (self.dt_active < self.run_time) and mpixControl.mplActive.is_set() and mpixControl.runActive.is_set():
+            while (self.dt_alive < self.run_time) and mpixControl.mplActive.is_set() and mpixControl.runActive.is_set():
                 # check kbd input
                 if not mpixControl.cmdQ.empty():
                     # decode keyboard input
@@ -1796,7 +1798,7 @@ class runDAQ:
                 do_processing = (i_frame - 1) % self.prescale_analysis == 0
 
                 # analyze frame if writing to cluster file or for prescaled fraction of events
-                if self.cluster_filename is not None or do_processing:
+                if do_processing or self.cluster_filename is not None:
                     clusters, clustered_pixels = self.frameAna(frame2d)
                     # store analysis results (if requested)
                     if clusters is not None:
@@ -1818,6 +1820,21 @@ class runDAQ:
                     print(stat, end="\r")
                 if mpixControl.gui_control:
                     mpixControl.statQ.put(stat)
+            else:  # normal end of end of while
+                if not mpixControl.mplActive.is_set():
+                    mpixControl.runActive.clear()
+                    print("\033[36m\n" + 20 * ' ' + " Graphics window closed, tpye <ret> ")
+                else:
+                    # end daq loop, print reason for end and clean up
+                    if not mpixControl.runActive.is_set():
+                        if mpixControl.kbd_control:
+                            print("\033[36m\n" + 20 * ' ' + "'E'nd command received, type <ret>")
+                        else:
+                            print("\033[36m\n" + 20 * ' ' + "'E'nd command received ")
+                    else:
+                        mpixControl.runActive.clear()
+                    if self.dt_active > self.run_time:
+                        print("\033[36m\n" + 20 * ' ' + f"end after {self.dt_active:.1f} s, type <ret> ")
 
         except KeyboardInterrupt:
             print("\n keyboard interrupt ")
@@ -1826,33 +1843,17 @@ class runDAQ:
         except Exception as e:
             print("\n exception in daq loop: ", str(e))
 
-        finally:
-            if not mpixControl.mplActive.is_set():
-                mpixControl.runActive.clear()
-                print("\033[36m\n" + 20 * ' ' + " Graphics window closed, tpye <ret> ")
-            else:
-                # end daq loop, print reason for end and clean up
-                if not mpixControl.runActive.is_set():
-                    if mpixControl.kbd_control:
-                        print("\033[36m\n" + 20 * ' ' + "'E'nd command received, type <ret>")
-                    else:
-                        print("\033[36m\n" + 20 * ' ' + "'E'nd command received ")
-                else:
-                    mpixControl.runActive.clear()
-                if self.dt_active > self.run_time:
-                    print("\033[36m\n" + 20 * ' ' + f"end after {self.dt_active:.1f} s, type <ret> ")
-
-            # end cleanly
-            if self.read_filename is None:
+        finally:  # end everything cleanly
+            if self.read_filename is None:  # minipix is still active, pause reading and signal end
                 mpixControl.mpixActive.clear()
                 mpixControl.endEvent.set()
                 # drain dataQ of remaining events
                 while not self.daq.dataQ.empty():
                     _ = self.daq.dataQ.get()
-            else:
+            else:  #  reading from file, close it
                 self.infile.close()
 
-            # finish and close all output files
+            # write ond-of-run record and close all output files
             eor_dict = dict(eor_data=dict(Nframes=i_frame, Twall=round(self.dt_active, 1), Talive=round(self.dt_alive, 1)))
             if self.out_file_yml is not None:
                 print(yaml.dump(eor_dict), file=self.out_file_yml)
@@ -1869,23 +1870,28 @@ class runDAQ:
                 self.clusterfile.close()
 
             time.sleep(1.5)  # give time for processes to finish
-
             if self.read_filename is None:
                 # last chance to drain dataQ
                 while not self.daq.dataQ.empty():
                     _ = self.daq.dataQ.get()
-                # shut-down pypixet
-                pypixet.exit()
 
             # terminate control gui if still active
             if mpixControl.gui_control and self.mpixControl.guiProc.is_alive():
                 self.mpixControl.guiProc.terminate()
 
-            #            # wait for kbd control to exit
+            # wait for kbd control to exit
             if mpixControl.kbd_control:
                 while self.mpixControl.kbdthread.is_alive():
                     time.sleep(0.2)
-            _a = input("*==* mPIXdaq finished - type <ret> to close graphics window -> ")
+
+            # keep graphics window alive
+            if mpixControl.mplActive.is_set():
+                _a = input("*==* mPIXdaq finished - type <ret> to close graphics window -> ")
+
+            # finally, close down pypixet and exit
+            if self.read_filename is None:
+                # shut-down pypixet
+                pypixet.exit()
             sys.exit(0)
 
 
