@@ -103,6 +103,7 @@ def dEdx(T, material, projectile):
       - pure Bethe loss decreases below 0.4 MeV and becomes even negative
         below 0.15 MeV for alpha particles in air; this can be fixed by adding
         Barkas corrections, which are, however, not implemented here
+      - empirical cut-off to avoid negative values of energy loss at small T
 
     -  modified Bethe-Bloch equation for electrons, ICRU Report 37 (1984).
     """
@@ -116,10 +117,10 @@ def dEdx(T, material, projectile):
     m_e = 0.51099895  # MeV (electron mass)
     K = 0.307075  # 4 pi N_A r_e² m_e c²  (MeV*cm^2/mol)
     # relativistic parameters
-    tau = T / m  # Kinetic energy in units of projectile mass
+    tau = np.maximum(T / m, 1.14e-4)  # kinetic energy in units of projectile mass with cut-off
     gamma = tau + 1  # Lorentz factor
     gamma2 = gamma**2
-    beta2 = 1 - 1 / gamma2  # Velocity squared (v/c)^2
+    beta2 = 1.0 - 1.0 / gamma2  # Velocity squared (v/c)^2
     C = K * Z_over_A * z**2 / beta2
 
     if m > 0.55:  #  Bethe-Bloch relation for heavy projectiles (m_alpha, m_p or m_µ >> m_e)
@@ -212,7 +213,7 @@ def plot_dEdx_electron(material, nbins=100, bw=0.05, axis=None):
     return plt.gcf()
 
 
-def plot_beta_pixel_energies(E0=1.5, px_size=0.0055, axis=None):
+def plot_beta_pixel_energies(E0=1.0, px_size=0.0055, axis=None):
     """energy deposits per pixel
     E0: initial energy
     px_size: pixel size in cm
@@ -237,7 +238,7 @@ def plot_beta_pixel_energies(E0=1.5, px_size=0.0055, axis=None):
 
 
 def plot_dEdx_alpha(material, nbins=200, bw=0.025, axis=None):
-    """dE/dx for alpha particles in air vs. alpha energy
+    """dE/dx for alpha  particles in material vs. energy
     material: target material
     nbins  : number of bins
     bw     : bin width
@@ -249,9 +250,9 @@ def plot_dEdx_alpha(material, nbins=200, bw=0.025, axis=None):
     mn = 0.15  # simple Formula not valid for smaller values
     xp = np.linspace(0.0, nbins * bw, num=nbins, endpoint=True) + mn
     if axis is None:
-        fig_dEdx_alpha = plt.figure("dEdx_alpha", figsize=(7.0, 4.5))
+        fig_dEdx_alpha = plt.figure(f"dEdx_{material['name']}", figsize=(7.0, 4.5))
         ax_dEdx_alpha = fig_dEdx_alpha.add_subplot()
-        plt.suptitle("Energy loss in air (Bethe-Bloch)")
+        plt.suptitle(f"Energy loss of alphas in {material['name']} (Bethe-Bloch)")
     else:
         ax_dEdx_alpha = axis
     ax_dEdx_alpha.plot(xp, material['rho'] * dEdx(xp, material, mp.alpha), '-', label=r"$\alpha$")
