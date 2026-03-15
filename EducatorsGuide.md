@@ -113,7 +113,7 @@ time the signal is over a given threshold in counts of the chip clock (appr. 10 
 
    $ToT\,=\;a\,E +b - {c}/{(E-t)}$
 
-Typial values of the calibrations constants are $a$ = 1.6, $b$=23, $c$=23 and $t$=4.3. 
+Typical values of the calibrations constants are $a$ = 1.6, $b$=23, $c$=23 and $t$=4.3. 
 Each pixel has its individual calibration stored on the chip, 
 which is optionally applied to obtain pixel readings in units of keV.
 The calibration is reliable up to pixel energies of one MeV. 
@@ -123,7 +123,7 @@ time are summed up. For details, see the article by J. Jakubek,
 time-over-threshold mode*, NIM A 633 (2011), 5262-5265.
 
 If particle rates are sufficiently low to avoid overlaps of signatures, all 
-particle interactions occuing during the exposure time of a rrame are individually distinguishable. The deposited energy in the pixels is encoded as a 
+particle interactions occurring during the exposure time of a frame are individually distinguishable. The deposited energy in the pixels is encoded as a 
 color value, resulting in a very intuitive representation of the energy deposits 
 produced by particles in the sensitive volume. 
 
@@ -285,8 +285,8 @@ strongly discriminating the desired signatures against backgrounds.
 
 ## Analysis of recorded data  
 
-*mPIXdaq* performs an online analysis of recorded data frames and presents
-the results as animated histograms which are updated as data collection proceeds.
+*mPIXdaq* performs an online analysis of recorded data frames and presents the
+results as animated histograms which are updated as data collection proceeds.
 Raw or clustered frame data as well as cluster properties in simple 
 *.csv* format can be created with *mPIXdaq* and stored on disk for 
 subsequent analysis. In addition to the very beneficial visual impression 
@@ -298,7 +298,7 @@ In a first step, connected areas of pixels, called clusters, are determined
 in each recorded frame using the *label()* method of the image-processing 
 library *scipy.ndimage". 
 
-The main features of of each cluster are the mean position in pixel coordinates, 
+The main features of each cluster are the mean position in pixel coordinates, 
 the number of pixels and the sum of all pixel energies. 
 Further interesting features are the geometrical shape of the cluster area and 
 of the energy distribution over the pixels.
@@ -378,71 +378,88 @@ also be studied.
 
 To support quantitative experiments, a simple script `calculate_dEdx.py` 
 for the determination of the specific energy losses (dE/dx) of electrons 
-and alpha-particles in air and silicon is provided with this package. 
-
+and alpha-particles in air and silicon is provided with this package.
+The calculated energy loss of particles (or, resp. the deposited energy 
+in the absorbing material) are important to relate the measured signals
+to theoretical expectations.     
 The calculated energy deposits are based on modified versions of the Bethe-Bloch
 relation for the energy loss of charged particles in matter and represent
 reasonable approximations. The presently most authoritative information source 
-are the tabulated data by NIST on energy losses of electrons, photons and 
-Helium nuclei (ESTAR, ASTAR and PStar), see [NIST Standard Reference Database](
+on energy losses of electrons, photons and Helium nuclei are the tabulated data
+by NIST (ESTAR, ASTAR and PStar), see [NIST Standard Reference Database](
 https://www.nist.gov/pml/stopping-power-range-tables-electrons-protons-and-helium-ions).
-  
- A selection of (tested) experiments with the *miniPIX* detector and the *mPIXdaq*
- package is described in the sub-chapters below.
+
+ A selection of (proposed and to be tested) experiments with the *miniPIX* detector 
+ and the *mPIXdaq* package is described in the sub-chapters below.
 
 
 ### Penetration depth of α particles in air  
 
-The **penetration depth** of α particles in air and the determination of the 
-energy loss can be directly determined with the *miniPIX* by replacing the
-existing detector in a existing setup. With the *mPIXdaq* package, signatures of
-α particles can be detected without any backgrounds and their energies can be 
-measured, which is a clear advantage of the *miniPIX*. 
+The **penetration depth** of α particles and the energy loss in air can be directly 
+determined with the *miniPIX* by replacing any other detector in an existing setup. 
+With the *mPIXdaq* package, signatures of α particles are identified without any 
+backgrounds and their energies are measured with sufficient precision to observe
+the shift in energies as a function of the distance between the source and the detector.  
 
 The expected behavior of the measured  α energies as a function of the depth of
 penetrated air, as determined with *calculate_dEdx.py*, is shown in the figure below.
 
 ![α energy as a function of the penetration depth in air](images/alpha_range_air.png)
 
- The energy loss per 0,5 mm traversed length of air, equivalent to the deposited energy, 
- is shown in red; it rises by almost a factor of four at the end of the α reach when the
-particles become very slow. This behavior illustrates  the Bragg peak of the deposited
+The energy loss per 0,5 mm traversed length of air, equivalent to the deposited energy, 
+is shown in red; it rises by almost a factor of four at the end of the α reach when the
+particles become very slow. This behavior illustrates the Bragg peak of the deposited
 energy, which is relevant for radiation therapy. 
 
-!!! Overlay *miniPIX* measurements   !!!
+!!! Overlay *miniPIX* measurements !!!
 
 
 ### Measurement of the energy loss of β radiation.  
 
-The energy loss of β radiation in matter can be directly studied with the *mimniPIX*
-by considering the silicon of the pixels as the absorbing material. 
-The energy deposited in the pixels along a β track thus directly shows the energy 
-loss of  electrons (dE/dx) along the trace. Because the β energy decreases while
-traversing the silicon,, this represents a measurement of the energy dependence 
-of the specific ionization loss in silicon. 
+Absorption curves are determined by measuring the rate of β traces as a 
+function of the thicknesses of absorber material placed between a β source 
+(typically Sr-29/Yr90) and the *miniPIX* detector.  As in experiments with 
+classical detectors, these are pure rate measurements, because β traces are 
+not fully absorbed in the sensitive volume of the *miniPIX* and a measurement
+of their energy is only possible if the traces are fully contained, i.e. for
+energies below 200 keV.  
 
-The mean energy loss per pixel shows a strong increase at the end of the tracks 
-where the electrons become slow. Expected is an average energy deposition of about 
-20 keV for electrons with energies between 0.2 and 1.5 MeV, rising to 
-some ten keV for electrons with kinetic energies below 200 keV, as shown in the
-following figure (calculated with *calculate_dEdx.py* using a modified Bethe Formula).
+The quantity of interest in such measurements ist the mass absorption 
+(or attenuation) coefficient, $\mu / \rho$ in units of cm²/g. It is 
+obtained from the dependence of the count rate on the traversed material 
+thickness. Typically, the absorber material consists of very thin aluminum 
+foils of some ten µm thickness.
+
+In this experiment, the measured rates depend on the energy spectrum of β 
+radiation emitted by the source, which is folded with the absorption properties 
+of the material. 
+
+Fortunately, this can be disentangled with the *miniPIX*  device, as 
+will be shown next. 
+
+
+#### Absorption in Silicon  
+
+The energy loss of β radiation in Silicon can be directly studied with the 
+*miniPIX*, because the pixels act as detection and absorber material at the 
+same time. The energies deposited in the pixels along a β track directly 
+show the energy loss (dE/dx) along the trace. Because the β energy decreases 
+while traversing the silicon by exactly the measured energy in the pixels, 
+the recorded energy in each pixel represents a measurement of the energy 
+dependence of the specific ionization loss in silicon. 
+
+The expected mean energy loss per pixel, as calculated with *calculate_dEdx.py*
+using a modified Bethe Formula, shows a strong increase at the end of the tracks 
+where the electrons become slow. Predicted is an average energy deposition of 
+about 20 keV for electrons with energies between 0.2 and 1.5 MeV, rising to some 
+ten keV for electrons with kinetic energies below 200 keV.
 
   > ![Energy deposit per pixel for β particles](images/dE_pixels.png) 
 
-In this experiment, the silicon is the recording medium and the absorber at 
-the same time, and therefore no additional absorber materials are needed. 
-If studies of the absorption properties of different materials are desired, 
-absorbers may be placed in front of the detector - which then only counts 
-the arriving electrons and measures their energies in case the tracks are fully 
-contained in the sensitive volume. Such signatures are possible when the electron 
-tracks are scattered such that they remain within the 300µm thick sensitive volume. 
-Signatures of this kind may be selected by detecting the rise of the deposited 
-energy per pixel at the end of the track. 
-
 An example of such a long trace of a β particle is shown in the pixel energy 
-map below. Note that fluctuations of the energy deposits per pixel show large
-fluctuations around the mean energy loss, as is expected for thin layers of 
-absorbing material. 
+map below. Note that fluctuations of the energy deposits around the mean are 
+large for thin layers of absorbing material. The energy deposits in each pixel
+are very close to the theoretical expectations. 
 
   > ![Long β track](images/long_beta-track.png) 
 
@@ -452,6 +469,103 @@ tracks with a large number of pixels. The particle enters the detector from
 the top-left and then loses energy in each pixel as it traverses the sensitive 
 silicon volume. It finally stops in the lower-left corner, where the energy 
 deposit per pixel shows the expected increase. 
+
+In a more comprehensive analysis, the electron energy in a given pixel is obtained
+by adding up all energy losses starting from the stopping-point. If many such
+tracks are sampled, it becomes possible to determine the energy loss per pixel
+as a function of the electron energy. 
+
+!!! to be done: Overlay measurements with *miniPIX* !!!
+
+Note that the path of a track in a pixel is not known, because it may cross the
+sensitive area at an unknown elevation angle w.r.t the pixel plane. Also,  
+traces traversing the pixels not in the x- or y-directions have a longer
+path length by up to a factor of $\sqrt{2}$. Furthermore, the energy of tracks 
+passing at the pixel edges my be shared between adjacent pixels. Nonetheless, 
+despite these obstacles, it should be possible to obtain a meaningful distribution 
+of the energy loss per pixel as a function of the electron energy.
+
+!!! interesting to see an implementation of an algorithm !!!
+
+
+### Interactions of γ rays with silicon 
+
+Wit sufficient shielding, only γ rays reach the sensitive layer of the
+*miniPIX*. A collection of signatures produced by gamma interactions is 
+shown below. The radioactive source was a low-activity stone from the
+Black Forest shielded with 3 mm of Aluminum. All signatures look like 
+electrons at the end of their reach. 
+
+ > ![Energy deposits of electrons produced by γ rays](images/gammaInteractions.png) 
+
+The energy spectrum ist typically very steeply falling, and any modelling strongly
+depends on the properties of ambient radiation under the given environmental conditions.
+With a high-rate γ source, special features may become visible in the energy spectrum
+on top of the background from ambient radiation.
+
+!!! should try 50keV gammas from Am-241 !!!
+
+
+### Ambient radiation 
+
+Ambient radiation at a normal level of 0.1µSv/h leads to an interaction rate 
+of about 25 photon signals per minute in the active *miniPIX* volume of 0.059 cm³. 
+This represents a respectable detection efficiency outperforming small Geiger
+counter by a factor of two to three, and shows that the *miniPIX* can also be 
+used for precision dosimetry. Still, this rate is low compared with an observed
+count rate of 180 per minute observed in the CsI(Tl) crystal of one cm³ volume
+in a RadiaCode 102 device.
+
+An overlay of 120 *miniPIX* frames with an exposure time of 0.5s each is shown in 
+the figure below. The long, straight track in the upper left part of the image
+is one of the rare cases of a muon from cosmic radiation traversing the detector
+under a flat angle of about 10°. 
+
+ > ![Ambient radiation ](images/ambientRadiation.png) 
+
+
+Tracks from muons can only be distinguished from electron signatures if they
+traverse the sensitive area under a rather flat angle so that many pixels 
+respond. Note that a muon under 45° will fire only 5 pixels, and a muon under 
+30° 10 pixels. Since most muons arrive under 90° from the top, only a
+fraction of the total muon flux is therefore observable in the *miniPIX*. 
+Because muons are heavy, they do not scatter much in the silicon and 
+produce very straight tracks. In addition, their ionization loss per 
+pixel is only around 15 keV, contrary to the typical 20 keV for electrons. 
+With proper orientation of the miniPIX, or better a sequence of measurements
+with different detector orientations, studies of both the rate an direction 
+of muons become possible. This will, however, require long measurement 
+times because the expected rate of muons at sea level, integrated over 
+all angles if incidence, is only about 1/cm²/min. Two clear muon tracks 
+found in a data set recorded with a total acquisition time of 1000s are 
+shown below.
+
+> ![Tow clear muon tracks ](images/muonTracks.png) 
+
+
+### Absorption of γ rays in materials
+
+Studies of the absorption of γ rays in different materials as a function of the
+depth of traversed material and the initial γ energy are also straight-forward
+with the *miniPIX* detector. With a set of gamma sources, like shielded Am-241,
+Cs-137, Na-22 or Co-60, a sufficiently large variation of initial 
+energies ranging from 60 to 1330 keV is available for such measurements. 
+Absorber plates made of lead with thickness in the range from 1 - 25 mm or 
+aluminum blocks of 15 - 25 mm thickness are also useful assets for this experiment.
+
+γ rays only interact very rarely in matter, and typically only one interaction 
+is seen in thin layers of absorber. As the radiation penetrates a depth $l$ of 
+material, the number of remaining photons $N(l)$ decreases by $dN$, while the 
+interaction probability is proportional $N(l)$. This leads to an exponential 
+dependence of the remaining number of photons,  
+$N(l) = N_0 \cdot \exp{(-\mu  l)}$.
+$\mu$ is the mass absorption (or attenuation) coefficient of the material, 
+which can be determined in a sequence of measurements varying absorber 
+thickness and incident γ energy.  
+
+
+!!! show measurements !!!
+
 
 
 ### Collection of further ideas
