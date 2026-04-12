@@ -415,10 +415,10 @@ class frameAnalyzer:
 
         Args:  2d frame data, as obtained from miniPIXdaq.__call__()
 
-        Output:
+        Produces:
 
           pixel_clusters: a list of tuples of format
-            (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn)
+            (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn)
           with cluster properties
 
         Helper functions to store analysis results are included as static methods
@@ -430,6 +430,7 @@ class frameAnalyzer:
             - n_cpixels: number of pixels per cluster
             - circularity: circularity per cluster (ranging from 0. for linear, 1. for circular)
             - flatness:  ratio of maximum variances of pixel and energy distributions in clusters
+            - straightness: max of width and height of bounding box divided by number of pixels
             - cluster_energies: energy per cluster
             - single_energies: energies in single pixels
         """
@@ -524,8 +525,17 @@ class frameAnalyzer:
         Returns:
             pixel_indices: list of pixel indices contributing to cluster
             cluster_properties: tuple with cluster properties; format
-            (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
+            (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
 
+            x, y             : mean x- and y-position of cluster (in pixel numbers)
+            n_pix            : number of pixels in cluster
+            energy           : energy of cluster (= sum of pixel energies) in keV
+            e_mx             : maximum pixel energy
+            x_mn, y_mn, w, h : minimum x, y and width and height of bounding box
+            var_mx, var_mn   : maximum and minimum variance of geometrical cluster shape (in pixels)
+            angle            : orientation of cluster (0 = along x-axis, pi/2 = along y-axis)
+            xE_mean, yE_mean : mean x and y of energy distribution  (in pixel numbers)
+            varE_mx, varE_mn : maximum and minimum variance of energy distribution
         """
 
         npix = len(pl)
@@ -536,6 +546,13 @@ class frameAnalyzer:
             _v = f[_y, _x]
             # energy in cluster
             energy = _v.sum()
+            # maximum pixel energy
+            e_mx = _v.max()
+            # bounding box of cluster
+            x_mn = _x.min()
+            y_mn = _y.min()
+            w = _x.max() - x_mn
+            h = _y.max() - y_mn
             #  - mean values of x and y and covariance matrix of pixel area
             x_mean = _x.mean(dtype=np.float32)
             y_mean = _y.mean(dtype=np.float32)
@@ -565,23 +582,43 @@ class frameAnalyzer:
             x_mean = _x
             y_mean = _y
             energy = f[_y, _x]
+            e_mx = energy
+            x_mn = _x
+            y_mn = _y
+            w = 0.0
+            h = 0.0
             var_mx, var_mn = (0, 0)
             angle = 0.0
             xEm, yEm = _x, _y
             varE_mx, varE_mn = (0, 0)
 
-        pixel_properties = ((x_mean, y_mean), npix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn))
+        pixel_properties = (
+            (x_mean, y_mean),
+            npix,
+            energy,
+            e_mx,
+            (x_mn, y_mn, w, h),
+            (var_mx, var_mn),
+            angle,
+            (xEm, yEm),
+            (varE_mx, varE_mn),
+        )
         return pixel_indices, pixel_properties
 
     # helper functions to store analyis results
     @staticmethod
     def write_csv(file, timestamp, clusters):
         """Write properites of all clusters in frame to csv file"""
-        for _xym, _npix, _energy, _var, _angle, _xyEm, _varE in clusters:
+        if clusters is None:
+            print(f"{timestamp:.3f}", file=file)
+            return
+
+        for _xym, _npix, _energy, _e_mx, _bbox, _var, _angle, _xyEm, _varE in clusters:
             if _npix == 0:
                 return
             print(
-                f"{timestamp:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}"
+                f"{timestamp:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}, {_e_mx:.1f}"
+                + f", {_bbox[0]:.1f}, {_bbox[1]:.1f}, {_bbox[2]:.1f}, {_bbox[3]:.1f}"
                 + f", {_var[0]:.3f}, {_var[1]:.3f}, {_angle:.3f}"
                 + f", {_xyEm[0]:.2f}, {_xyEm[1]:.2f}, {_varE[0]:.3f}, {_varE[1]:.3f}",
                 file=file,
@@ -603,8 +640,14 @@ class frameAnalyzer:
             [[list of cluster propertes ], [list of [pixel index, energy] pairs belonging to cluster]
           written to output file
         """
+
+        if clusters is None:  # output empty frame
+            print(' - ' + f"[[{round(timestamp, 3)}], []]\n", file=file)
+            return
+
+        #  else write cluster summary and pixel list
         for _i, _l in enumerate(clustered_pixels):
-            _xym, _npix, _energy, _var, _angle, _xyEm, _varE = clusters[_i]
+            _xym, _npix, _energy, _e_mx, _bbox, _var, _angle, _xyEm, _varE = clusters[_i]
             if _npix == 0:
                 continue
             # create list of cluster properties
@@ -614,6 +657,11 @@ class frameAnalyzer:
                 round(float(_xym[1]), 2),
                 _npix,
                 round(float(_energy), 1),
+                round(float(_e_mx), 1),
+                int(_bbox[0]),
+                int(_bbox[1]),
+                int(_bbox[2]),
+                int(_bbox[3]),
                 round(float(_var[0]), 3),
                 round(float(_var[1]), 3),
                 round(float(_angle), 3),
@@ -631,7 +679,9 @@ class frameAnalyzer:
     @staticmethod
     def write_csvheader(file):
         """Write csv header line to file"""
-        csvHeader = "time,x_mean,y_mean,n_pix,energy,var_mx,var_mn,angle,xE_mean,yE_mean,varE_mx,varE_mn"
+        csvHeader = (
+            "time,x_mean,y_mean,n_pix,energy,e_mx,x_mn,y_mn,w,h,var_mx,var_mn,angle,xE_mean,yE_mean,varE_mx,varE_mn"
+        )
         file.write(csvHeader + '\n')
 
     @staticmethod
@@ -644,6 +694,11 @@ class frameAnalyzer:
             "y_mean",
             "n_pix",
             "energy",
+            "e_mx",
+            "x_mn",
+            "y_mn",
+            "w",
+            "h",
             "var_mx",
             "var_mn",
             "angle",
@@ -657,7 +712,7 @@ class frameAnalyzer:
     @staticmethod
     def get_cluster_summary(pixel_clusters):
         """summarize cluster properties from cluster tuples of format
-              ( (x,y), n_pix, energy, (var_mx, var_mn), angle, (xE, yE), (varE_mx, VarE_mn))
+              ( (x,y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xE, yE), (varE_mx, VarE_mn))
 
         Args:
 
@@ -669,14 +724,16 @@ class frameAnalyzer:
           - n_cpixels: number of pixels per cluster
           - circularity: circularity per cluster (0. for linear, 1. for circular)
           - flatness:  ratio of maximum variances of pixel and energy distributions in clusters
+          - straightness: max of width and height of bounding box divided by number of pixels
           - cluster_energies: energy per cluster
           - single_energies: energies in single pixels
         """
 
         id_npix = 1
         id_e = 2
-        id_var = 3
-        id_varE = 6
+        id_bb = 4
+        id_var = 5
+        id_varE = 8
 
         if pixel_clusters is None:
             return None
@@ -690,6 +747,7 @@ class frameAnalyzer:
         cluster_energies = np.zeros(n_multipix + 1, dtype=np.float32)
         circularity = np.zeros(n_multipix, dtype=np.float32)
         flatness = np.zeros(n_multipix, dtype=np.float32)
+        straightness = np.zeros(n_multipix, dtype=np.float32)
         single_energies = np.zeros(max(1, n_singlepix), dtype=np.int32)
         # collect summary info
         _idx_mlt = 0
@@ -701,6 +759,7 @@ class frameAnalyzer:
                 cluster_energies[_idx_mlt] = c[id_e]
                 circularity[_idx_mlt] = np.sqrt(c[id_var][1] / c[id_var][0])
                 flatness[_idx_mlt] = np.sqrt(c[id_varE][0] / c[id_var][0])
+                straightness[_idx_mlt] = np.maximum(c[id_bb][2], c[id_bb][3]) / _npx
                 _idx_mlt += 1
             else:
                 # single pixels
@@ -709,7 +768,7 @@ class frameAnalyzer:
         # finally, add summary of single-pixel-clusters
         n_cpixels[n_multipix] = n_singlepix
         cluster_energies[n_multipix] = single_energies.sum()
-        return n_multipix, n_cpixels, circularity, flatness, cluster_energies, single_energies
+        return n_multipix, n_cpixels, circularity, flatness, straightness, cluster_energies, single_energies
 
     def __call__(self, f):
         """Analyze frame data
@@ -731,7 +790,7 @@ class frameAnalyzer:
             coordinates, the number of pixels, energy, eigenvalues of covariance matrix and
             their orientation as an angle in range [-pi/2, pi/2] and the minimal and maximal
             eigenvalues of the covariance matrix of the energy distribution. The format is:
-            ( (x, y), n_pix, energy, (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
+            ( (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) )
 
           - self.pixel_lists: list of pixel indices contributing to each cluster, where
              pixel index is x + 256 * y
@@ -769,7 +828,7 @@ class frameAnalyzer:
         self.n_single = len(self.cluster_pxl_lst[-1])
 
         # - crate list of properties per cluster in format
-        #      ( (x,y), n_pix, energy, (var_mx, var_mn), angle, (xE, yE), (varE_mx, VarE_mn))
+        #      ( (x,y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xE, yE), (varE_mx, VarE_mn))
         # loop over clusters ...
         for _i in range(self.n_clusters):
             # pixels in cluster
@@ -850,6 +909,7 @@ class mpixGraphs:
         self.n_cpixels = np.array([])
         self.circularity = np.array([])
         self.flatness = np.array([])
+        self.straightness = np.array([])
         self.cluster_energies = np.array([])
         self.single_energies = np.array([])
         self.n_singles_per_frame = np.array([])
@@ -936,6 +996,7 @@ class mpixGraphs:
         self.line_avrate = self.axRate.axvline(0.0, linestyle='--', lw=1, color="red")
         self.rate_mx = 5
         self.axRate.set_xlim(-0.25, self.rate_mx)
+        self.rate_text = self.axRate.text(0.2, -0.06, "<>=", transform=self.axRate.transAxes, color="red", alpha=0.75)
 
         #  - histogram of pixel energies
         self.axh1 = self.fig.add_subplot(gs[1:5, col2:])
@@ -997,6 +1058,7 @@ class mpixGraphs:
         plt.ion()
         plt.show()
 
+        self.statistics = ""
         self.dt_last_plot = 0.0
         self.t_start = time.time()
 
@@ -1004,19 +1066,20 @@ class mpixGraphs:
         """update histograms"""
 
         # unpack input
-        n_clusters, n_cpixels, circularity, flatness, cluster_energies, n_singles, single_energies = c_summary
+        n_clusters, n_cpixels, circularity, flatness, straightness, c_energies, n_singles, s_energies = c_summary
 
         # boolean indices for linear and circular, spiky objects
         is_round = circularity > self.circularity_cut
         is_flat = flatness > self.flatness_cut
         is_alpha = is_round & ~is_flat
+        is_muon = (straightness > 0.9) & is_flat
 
         # update histogram 1 with pixel energies
         self.bhist1.add((pixel_energies,))
 
         # update histogram 2 with cluster energies
         if n_clusters > 0:
-            self.bhist2.add((cluster_energies[~is_alpha], cluster_energies[is_alpha], single_energies))
+            self.bhist2.add((c_energies[~is_alpha], c_energies[is_alpha], s_energies))
 
         # update scatter
         #    protect because of large memory need of scatter plot
@@ -1025,13 +1088,13 @@ class mpixGraphs:
                 print("!!! anaviz: stop updating scatter plot due to large number of frames")
                 self.warning_issued = True
             return
-        xlin = cluster_energies[~is_alpha]
+        xlin = c_energies[~is_alpha]
         ylin = n_cpixels[~is_alpha]
-        xcir = cluster_energies[is_alpha]
+        xcir = c_energies[is_alpha]
         ycir = n_cpixels[is_alpha]
-        self.scpl.add([(xlin, ylin), (xcir, ycir), (n_singles, single_energies)])
+        self.scpl.add([(xlin, ylin), (xcir, ycir), (n_singles, s_energies)])
 
-    def __call__(self, frame2d, cluster_summary, dt_active, dt_alive):
+    def __call__(self, frame2d, c_summary, dt_active, dt_alive):
         """update cumulative pixel image and rate, analyze data
         and update histograms, scatter plot and status text
         """
@@ -1043,8 +1106,8 @@ class mpixGraphs:
         # and add actual data to cumulated values
         self.cimage += frame2d
         # accumulate information on cluster properties
-        if cluster_summary is not None:
-            n_clusters, n_cpixels, circularity, flatness, cluster_energies, single_energies = cluster_summary
+        if c_summary is not None:
+            n_clusters, n_cpixels, circularity, flatness, straightness, cluster_energies, single_energies = c_summary
             n_single = n_cpixels[n_clusters]
             E_single = cluster_energies[n_clusters]
             n_objects = n_clusters + n_single
@@ -1052,6 +1115,7 @@ class mpixGraphs:
             self.n_cpixels = np.concatenate((self.n_cpixels, n_cpixels[:n_clusters]))
             self.circularity = np.concatenate((self.circularity, circularity))
             self.flatness = np.concatenate((self.flatness, flatness))
+            self.straightness = np.concatenate((self.straightness, straightness))
             self.cluster_energies = np.concatenate((self.cluster_energies, cluster_energies[:n_clusters]))
             self.n_singles_per_frame = np.concatenate((self.n_singles_per_frame, [n_single]))
             self.single_energies = np.concatenate((self.single_energies, [E_single]))
@@ -1060,16 +1124,24 @@ class mpixGraphs:
             n_clusters = 0
 
         # update rate plot
-        if n_objects > self.rate_mx:
-            self.rate_mx = n_objects
-            self.axRate.set_xlim(0.25, 1.05 * self.rate_mx)
         self.hrates[(self.i_frame - 1) % self.num_history_points] = np.float32(n_objects)
         k = self.i_frame % self.num_history_points
         self.line_rate.set_xdata(np.concatenate((self.hrates[k + 1 :], self.hrates[: k + 1])))
         # self.axRate.relim()
         # self.axRate.autoscale_view()
         _n = min(self.num_history_points, self.i_frame)
-        self.line_avrate.set_xdata([np.asarray(self.hrates)[:_n].mean()])
+        _hrates = np.asarray(self.hrates)[:_n]
+        _av_rate = _hrates.mean()
+        _mx_rate = _hrates.max()
+        self.line_avrate.set_xdata([_av_rate])
+        self.rate_text.set_text(f"<> = {_av_rate:.1f}  ")
+        #  adjust axis
+        if _mx_rate > self.rate_mx:
+            self.rate_mx = _mx_rate
+            self.axRate.set_xlim(-0.1, 1.05 * self.rate_mx)
+        elif 2 * _mx_rate < self.rate_mx:
+            self.rate_mx = _mx_rate / 2
+            self.axRate.set_xlim(-0.1, self.rate_mx)
 
         if self.i_buf < self.n_overlay - 1:
             self.i_buf += 1
@@ -1080,6 +1152,7 @@ class mpixGraphs:
                 self.n_cpixels,
                 self.circularity,
                 self.flatness,
+                self.straightness,
                 self.cluster_energies,
                 self.n_singles_per_frame,
                 self.single_energies,
@@ -1093,28 +1166,29 @@ class mpixGraphs:
             self.N_singles = self.n_singles_per_frame.sum()
             self.SingleEnergy = self.single_energies.sum()
 
-            # reset buffer index and cumulative variables
+            # reset buffer index and cumulative arrays
             self.i_buf = 0
             self.n_clusters = 0
             self.n_cpixels = np.array([])
             self.circularity = np.array([])
             self.flatness = np.array([])
+            self.straightness = np.array([])
             self.cluster_energies = np.array([])
             self.n_singles_per_frame = np.array([])
             self.single_energies = np.array([])
 
         # update, redraw and show all subplots in figure
         if dt_active - self.dt_last_plot > 0.08:  # limit number of graphics updates
+            # daq alive
             _ta = "" if dt_alive == 0.0 else f" acq. alive {dt_alive:.1f}s"
-            _taf = "   " if mpixControl.from_file else f"|{100. * dt_alive / dt_active:.0f}%   "
-            status = (
-                f"#{self.i_frame}  {dt_active:.1f}s "
-                + _ta
-                + _taf
-                + f"  clusters {self.N_clusters:.0f}|{self.ClusterEnergy:.0f}keV "
+            # live fraction
+            _taf = "   " if mpixControl.from_file else f"|{100.0 * dt_alive / dt_active:.0f}%   "
+            # object statistiscs
+            self.statistics = (
+                f"  clusters {self.N_clusters:.0f}|{self.ClusterEnergy:.0f}keV "
                 + f"  single {self.N_singles:.0f}|{self.SingleEnergy:.0f}keV"
-                + 10 * " "
             )
+            status = f"#{self.i_frame}  {dt_active:.1f}s " + _ta + _taf + self.statistics + 10 * " "
             self.img.set(data=self.cimage)
             self.im_text.set_text(status)
             self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
@@ -1580,11 +1654,10 @@ class runDAQ:
                 if do_processing or self.cluster_filename is not None:
                     clusters, clustered_pixels = self.frameAna(frame2d)
                     # store analysis results (if requested)
-                    if clusters is not None:
-                        if self.csvfile is not None:
-                            self.frameAna.write_csv(self.csvfile, timestamp, clusters)
-                        if self.clusterfile is not None:
-                            self.frameAna.write_clusters(self.clusterfile, timestamp, frame, clusters, clustered_pixels)
+                    if self.csvfile is not None:
+                        self.frameAna.write_csv(self.csvfile, timestamp, clusters)
+                    if self.clusterfile is not None:
+                        self.frameAna.write_clusters(self.clusterfile, timestamp, frame, clusters, clustered_pixels)
 
                 # animated visualization for prescaled fraction of events
                 if do_processing:
@@ -1594,11 +1667,11 @@ class runDAQ:
 
                 # print heart beat
                 self.dt_active = time.time() - self.t_start - self.dt_paused
-                stat = f"  #{i_frame}  {self.dt_active:.0f}s  {i_frame / self.dt_active:0.1f}fps     "
+                stat = f"#{i_frame}  {self.dt_active:.0f}s  {i_frame / self.dt_active:0.1f}fps "
                 if mpixControl.kbd_control:
                     print(stat, end="\r")
                 if mpixControl.gui_control:
-                    mpixControl.statQ.put(stat)
+                    mpixControl.statQ.put(stat + "  " + self.mpixvis.statistics)
             else:  # normal end of while
                 if not mpixControl.mplActive.is_set():
                     mpixControl.runActive.clear()
@@ -1665,8 +1738,8 @@ class runDAQ:
                     _ = self.daq.dataQ.get()
 
             # terminate control gui if still active
-            if mpixControl.gui_control and mpixControl.guiProc.is_alive():
-                mpixControl.guiProc.terminate()
+            if mpixControl.gui_control and self.mpixControl.guiProc.is_alive():
+                self.mpixControl.guiProc.terminate()
 
             # wait for kbd control to exit
             if mpixControl.kbd_control:
