@@ -149,7 +149,13 @@ class mpixControl:
             time.sleep(0.5)  # leave some time for main process to react
 
     @classmethod
-    def get_serial_number(cls):
+    def get_id(cls):
+        """get chip id of device"""
+        return cls.deviceInfo["id"]
+
+    @classmethod
+    def get_sn(cls):
+        "get serial number of divice"
         dn = cls.deviceInfo["dn"]
         return int(dn.split('sn:')[1]) if 'sn:' in dn else None
 
@@ -273,7 +279,7 @@ class miniPIXdaq:
         # retrieve device parameters
         self.id = 0
         self.dev = devs[self.id]
-        print("*==* found device " + self.dev.parameters().get("DeviceName").getString())
+        print(f"*==* found device {self.dev.parameters().get("DeviceName").getString()} id: {self.dev.deviceID()}")
         self.get_device_info()
         mpixControl.deviceInfo = self.deviceInfo  # set mpixcontrol sensor info
         self.npx = self.deviceInfo["width"]
@@ -309,6 +315,7 @@ class miniPIXdaq:
         """get and store device parameters in dictionary"""
         self.deviceInfo = {}
 
+        self.deviceInfo["id"] = self.dev.deviceID()
         self.deviceInfo["frq"] = self.dev.timepixClock()
         self.deviceInfo["type"] = self.dev.sensorType(self.id)
         self.deviceInfo["pitch"] = self.dev.sensorPitch(self.id)
@@ -325,12 +332,10 @@ class miniPIXdaq:
 
     def print_device_info(self):
         print("miniPIX device info:")
-        print(f"   {self.deviceInfo['dn']}, Firmware: {self.deviceInfo['fw']}")
+        print(f"   {self.deviceInfo['dn']}, ID: {self.deviceInfo['id']}, Firmware: {self.deviceInfo['fw']}")
         print(
             f"   Temp: {self.deviceInfo['temp']:.1f}, Bias: {self.deviceInfo['bias']:.1f}, frequency: {self.deviceInfo['frq']:.2f} MHz"
-        )
-        print(
-            f"   sensor type: {self.deviceInfo['type']}"
+            + f"  sensor type: {self.deviceInfo['type']}"
             + f"  pitch: {self.deviceInfo['pitch']} µm"
             + f"  thickness: {self.deviceInfo['thickness']} µm"
             + f"  width {self.deviceInfo['width']}  height: {self.deviceInfo['height']}"
@@ -1300,7 +1305,8 @@ class runDAQ:
                 # set path to working directory (config and output)
                 os.chdir(self.wd_path)
                 # check for bad-pixels file
-                bpix_fn = f"sn{mpixControl.get_serial_number()}_badpixels.txt"
+                bpix_fn = f"{mpixControl.get_id()}_badpixels.txt"
+                #bpix_fn = f"sn{mpixControl.get_sn()}_badpixels.txt"
                 if mpixControl.badpixel_list is None and os.path.exists(bpix_fn):
                     mpixControl.badpixel_list = np.loadtxt(bpix_fn, dtype=np.int32).tolist()
                     print(f"*==* list of {len(mpixControl.badpixel_list)} bad pixels from file {bpix_fn}")

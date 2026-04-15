@@ -98,9 +98,14 @@ The package may also be installed in your virtual python environment:
   - `python -m pip install -r requirements.txt`
   - `python -m pip install .`
 
-*Note* that the *pypixet* initialization is set up to write log-files
-and configuration data to the directory `/tmp/mPIX/` rsp. `C:\tmp\mPIX` on 
-MS Windows systems. Make sure they exist and that you have write access.
+*Note* that the *pypixet* initialization is set up use the directory 
+`/var/tmp/mPIX/` resp. `C:\tmp\mPIX\` on MS Windows systems for log-files 
+and configuration. Make sure this directory exist and that you have write 
+access. Put the hardware configuration *xml*-file that came with your device
+(`MiniPIX-xxx-Wyyyy.xml`) in the `configs/` subdirectory of that location. 
+You may also want to create a subdirectory `factory/` containing the
+hardware configuration files of all your devices.  
+
 
 Now everything is set up to enjoy your *miniPIX*. Just run the *Python* 
 program from any working directory by typing   
@@ -168,9 +173,10 @@ indicating the energy measured in each pixel.
 
 The *miniPIX* *EDU* version, in particular, may suffer from a large number
 of dead or noisy pixels, and therefore they should be masked by providing a 
-file with the pixel indices to be ignored. The default file name is  *snxxxx_badpixels.txt* in the working directory, where xxxx is the serial 
-number of the miniPIX device. Alternatively a file name may be specified 
-using the `-b` or `--badpixels` option. 
+file with the pixel indices to be ignored. The default file name is 
+*Xnn-Wnnnn_badpixels.txt* in the working directory, where Xnn-Wnnnn is 
+unique chip-id the miniPIX sensor. Alternatively a file name may be 
+specified using the `-b` or `--badpixels` option. 
 
 Collected frame data may be directly written to disk, if a filename is
 given using the `-f` or `--file` option. Two formats are foreseen at present,
@@ -278,9 +284,8 @@ device successively.
 The chosen readout mode is "ToT" ("time over threshold", *PX_TPXMODE_TOT*).
 This quantity shows good proportionality to the deposited energy at high 
 signal values, but exhibits a non-linear behavior for very small signals 
-near the detection threshold  of the *miniPIX*. Calibration constants are 
-stored on the miniPIX device for each pixel, which are used to provide 
-deposited energies per pixel in units of keV. 
+near the detection threshold  of the *miniPIX*. There are individual calibration constants for each pixel, which are are provided for each device by the vendor
+and serve to provide the deposited energies per pixel in units of keV. 
 
 The relevant libraries for device control are provided in directories
 `advacam_<arch>` for `x86_64` Linux, `arm32` and `arm64` and for 
@@ -294,11 +299,17 @@ typical directory is:
   pxcore.so        # C library for pypixet
   pixet.ini        # initialization file, in same directory as pypixet
   pixetVersion.py  # version number of the pypixet library
-  factory/         # initialization constants 
 ```
+Note that the device-dependent *xml*-file for the hardware configuration must
+also be supplied. The *mPIX* package expects it to be found in the
+directory `\var\tmp\mPIX\factory` (or `C:\tmp\mPIX\factory` on windows systems).
+If more than one device is in use, the hardware configuration files for
+all devices may be stored in this directory and will be automatically detected.
+Without such an individual hardware configuration file the *miniPIX* will not
+function properly. 
 
-Note that the copyright of these libraries is held by Advacam. 
-The libraries may be downloaded from their web page, 
+The copyright of these libraries is held by Advacam. 
+The libraries may also be downloaded from their web page, 
 [ADVACAM DWONLOADS](https://advacam.com/downloads/). 
 They are provided here for convenience as *Python* packages.
 
