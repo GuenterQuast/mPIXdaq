@@ -125,12 +125,14 @@ class mpixControl:
 
     from_file = False  # set to True if data from  file
 
-    cmdQ = Queue()
-    statQ = Queue()
+    # set up Queues
+    cmdQ = Queue()  # form commands
+    statQ = Queue()  # for statistics
+    tempQ = Queue()  # sensor temperature
 
     # set default device information (assuming a miniPIX EDU is connected)
     #          overwritten when connecting a device or by deviceInfo block from input file
-    deviceInfo = {"dn": "eduMiniPIX (?)", "pitch": 55.0, "width": 256, "height": 256}
+    deviceInfo = {"dn": "eduMiniPIX (?)", "id": None, "pitch": 55.0, "width": 256, "height": 256}
 
     daqSettings = {"acq_time": 0.5, "acq_count": 10}
 
@@ -155,7 +157,7 @@ class mpixControl:
 
     @classmethod
     def get_sn(cls):
-        "get serial number of divice"
+        "get serial number of device"
         dn = cls.deviceInfo["dn"]
         return int(dn.split('sn:')[1]) if 'sn:' in dn else None
 
@@ -398,6 +400,8 @@ class miniPIXdaq:
             clbArgs = (self.clb_acq_done,)
         self.dev.registerEvent(self.pixet.PX_EVENT_ACQ_FINISHED, *clbArgs)
         while not mpixControl.endEvent.is_set():  # keep running while active
+            if mpixControl.tempQ.empty():
+                mpixControl.tempQ.put(self.dev.parameters().get("Temperature").getDouble())
             if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
                 rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time, self.pixet.PX_FTYPE_NONE, "")
                 if rc_clb != 0:
@@ -900,7 +904,7 @@ class mpixGraphs:
         # - data structure to store miniPIX frames and analysis results per frame
         self.framebuf = np.zeros((self.n_overlay, self.npx, self.npx), dtype=np.float32)
         self.i_buf = 0
-        self.i_frame = 0
+        self.frame_count = 0
         # cumulative image
         self.cimage = np.zeros((self.npx, self.npx), dtype=np.float32)
         # frame summary statistics
@@ -930,6 +934,14 @@ class mpixGraphs:
         plt.tight_layout()
         self.fig.canvas.mpl_connect('close_event', self.on_mpl_close)
         mpixControl.mplActive.set()
+
+        # HW info
+        if mpixControl.from_file:
+            _t = self.fig.text(0.0055, 0.960, "from file\n  " + mpixControl.filename, c='darkblue')
+        else:
+            _t = self.fig.text(0.0055, 0.960, "chip-id " + mpixControl.get_id() + '\n', c='darkblue')
+            self.stat_text = self.fig.text(0.010, 0.958, "", color="lightblue")
+        _t.set_bbox(dict(facecolor='linen', alpha=0.3, edgecolor='blue'))
 
         # - 2d display for pixel map
         #  bad-pixel map for handling of bad pixels
@@ -1065,6 +1077,8 @@ class mpixGraphs:
 
         self.statistics = ""
         self.dt_last_plot = 0.0
+        self.i_frame_l = 0
+        self.dt_active_l = 0.0
         self.t_start = time.time()
 
     def upd_histograms(self, pixel_energies, c_summary):
@@ -1088,7 +1102,7 @@ class mpixGraphs:
 
         # update scatter
         #    protect because of large memory need of scatter plot
-        if self.i_frame > self.max_n_frames_for_scatter_plot:
+        if self.frame_count > self.max_n_frames_for_scatter_plot:
             if not self.warning_issued:
                 print("!!! anaviz: stop updating scatter plot due to large number of frames")
                 self.warning_issued = True
@@ -1099,11 +1113,11 @@ class mpixGraphs:
         ycir = n_cpixels[is_alpha]
         self.scpl.add([(xlin, ylin), (xcir, ycir), (n_singles, s_energies)])
 
-    def __call__(self, frame2d, c_summary, dt_active, dt_alive):
+    def __call__(self, frame2d, i_frame, c_summary, dt_active, dt_alive):
         """update cumulative pixel image and rate, analyze data
         and update histograms, scatter plot and status text
         """
-        self.i_frame += 1
+        self.frame_count += 1
         # subtract oldest frame ...
         self.cimage -= self.framebuf[self.i_buf]
         # ... and store new one in ring-buffer
@@ -1129,12 +1143,12 @@ class mpixGraphs:
             n_clusters = 0
 
         # update rate plot
-        self.hrates[(self.i_frame - 1) % self.num_history_points] = np.float32(n_objects)
-        k = self.i_frame % self.num_history_points
+        self.hrates[(self.frame_count - 1) % self.num_history_points] = np.float32(n_objects)
+        k = self.frame_count % self.num_history_points
         self.line_rate.set_xdata(np.concatenate((self.hrates[k + 1 :], self.hrates[: k + 1])))
         # self.axRate.relim()
         # self.axRate.autoscale_view()
-        _n = min(self.num_history_points, self.i_frame)
+        _n = min(self.num_history_points, self.frame_count)
         _hrates = np.asarray(self.hrates)[:_n]
         _av_rate = _hrates.mean()
         _mx_rate = _hrates.max()
@@ -1193,9 +1207,16 @@ class mpixGraphs:
                 f"  clusters {self.N_clusters:.0f}|{self.ClusterEnergy:.0f}keV "
                 + f"  single {self.N_singles:.0f}|{self.SingleEnergy:.0f}keV"
             )
-            status = f"#{self.i_frame}  {dt_active:.1f}s " + _ta + _taf + self.statistics + 10 * " "
+            status = f"#{i_frame}  {dt_active:.1f}s " + _ta + _taf + self.statistics + 10 * " "
             self.img.set(data=self.cimage)
             self.im_text.set_text(status)
+            if not mpixControl.tempQ.empty():  #  show frame rate and temperature
+                di = i_frame - self.i_frame_l
+                dt = dt_active - self.dt_active_l
+                fps = di / dt
+                self.i_frame_l = i_frame
+                self.dt_active_ = dt_active
+                self.stat_text.set_text(f"{fps:.1f} fps    {mpixControl.tempQ.get():.1f} °C")
             self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
             # the following code for re-drawing does not work with TkAgg
             # self.fig.canvas.update()
@@ -1276,7 +1297,11 @@ class runDAQ:
         self.write_mode = "list"  # write pixel list, alternative "2d"
 
         # set global daq parameters
-        mpixControl.from_file = False if self.read_filename is None else True
+        if self.read_filename is None:
+            mpixControl.from_file = False
+        else:
+            mpixControl.from_file = True
+            mpixControl.filename = os.path.basename(self.read_filename)
         mpixControl.daqSettings['acq_time'] = self.acq_time
         mpixControl.daqSettings['acq_count'] = self.acq_count
         mpixControl.kbd_control = args.kbdControl  # switch keyboard control on/of
@@ -1297,8 +1322,10 @@ class runDAQ:
                 _a = input("  Problem with miniPIX device - read data from file ? (y/n) > ")
                 if _a in {'y', 'Y', 'j', 'J'}:
                     path = os.path.dirname(os.path.realpath(__file__)) + '/'
-                    self.read_filename = path + "data/BlackForestStone.yml.gz"
+                    _fn = "BlackForestStone.yml.gz"
+                    self.read_filename = path + "data/" + _fn
                     mpixControl.from_file = True
+                    mpixControl.filename = _fn
                 else:
                     exit("Exiting")
             else:  # library and device are ok
@@ -1306,7 +1333,7 @@ class runDAQ:
                 os.chdir(self.wd_path)
                 # check for bad-pixels file
                 bpix_fn = f"{mpixControl.get_id()}_badpixels.txt"
-                #bpix_fn = f"sn{mpixControl.get_sn()}_badpixels.txt"
+                # bpix_fn = f"sn{mpixControl.get_sn()}_badpixels.txt"
                 if mpixControl.badpixel_list is None and os.path.exists(bpix_fn):
                     mpixControl.badpixel_list = np.loadtxt(bpix_fn, dtype=np.int32).tolist()
                     print(f"*==* list of {len(mpixControl.badpixel_list)} bad pixels from file {bpix_fn}")
@@ -1567,6 +1594,7 @@ class runDAQ:
         self.t_pause = 0.0
         frame = np.zeros((self.npx * self.npx), dtype=np.int32)
         frame2d = np.zeros((self.npx, self.npx), dtype=np.int32)
+        self.fps = 0.0
         i_frame = 0
 
         # start daq as a Thread ...
@@ -1668,12 +1696,13 @@ class runDAQ:
                 # animated visualization for prescaled fraction of events
                 if do_processing:
                     cluster_summary = frameAnalyzer.get_cluster_summary(clusters)
-                    self.mpixvis(frame2d, cluster_summary, self.dt_active, self.dt_alive)
+                    self.mpixvis(frame2d, i_frame, cluster_summary, self.dt_active, self.dt_alive)
                 # -- endif  analysis and visualization
 
                 # print heart beat
                 self.dt_active = time.time() - self.t_start - self.dt_paused
-                stat = f"#{i_frame}  {self.dt_active:.0f}s  {i_frame / self.dt_active:0.1f}fps "
+                self.fps = i_frame / self.dt_active
+                stat = f"#{i_frame}  {self.dt_active:.0f}s  {self.fps:0.1f}fps "
                 if mpixControl.kbd_control:
                     print(stat, end="\r")
                 if mpixControl.gui_control:
