@@ -581,17 +581,43 @@ deposit per pixel shows the expected increase.
 In a more comprehensive analysis, the electron energy in a given pixel is obtained
 by adding up all energy losses starting from the stopping-point. If many such
 tracks are sampled, it becomes possible to determine the energy loss per pixel
-as a function of the electron energy. 
+as a function of the electron energy. As can be seen from the electron track 
+above, the energy deposit per pixel is not constant, but shows large, non-Gaussian
+fluctuations, which are approximately described by a Landau distribution exhibiting 
+a long tail towards large energy deposits due to rare, but intense interactions.
+It is also important to note that the path of a track in a pixel is not 
+precisely known, because it may cross the sensitive area at an unknown elevation 
+angle w.r.t the pixel plane. Furthermore, traces traversing the pixels not in the
+x- or y-directions have a longer path length by up to a factor of $\sqrt{2}$, and
+the energy of tracks passing at the pixel edges my be shared between adjacent 
+pixels. With appropriate selection of tracks, these problems can be mitigated.
+Long tracks have a small inclination angle with the pixel plane, and neighboring 
+pixels can be summed up by projection them on the x or y axes for tracks 
+oriented along the x- or y-direction, respectively.
 
-!!! to be done: Overlay measurements with *miniPIX* !!!
+Data were recorded with a Strontium-90 source by reading 10000 frames with 
+an exposure time of 50 ms, resulting in a large data set of 350000 clusters 
+in total. From these, 680 tracks were selected that satisfy the strict selection
+ criteria described above. The stopping point of the tracks are identified 
+by requiring an energy  deposit larger than 70 keV in the last two pixels.
+The mean deposited energies per pixel for long β tracks traversing the pixel plane 
+under an angle not larger than 22.5° from the x- or y-directions are shown 
+in the graph below. The pixel where the track ends is labeled as 1.
 
-Note that the path of a track in a pixel is not known, because it may cross the
-sensitive area at an unknown elevation angle w.r.t the pixel plane. Also,  
-traces traversing the pixels not in the x- or y-directions have a longer
-path length by up to a factor of $\sqrt{2}$. Furthermore, the energy of tracks 
-passing at the pixel edges my be shared between adjacent pixels. Nonetheless, 
-despite these obstacles, it should be possible to obtain a meaningful distribution 
-of the energy loss per Silicon pixel as a function of the electron energy.
+ > ![Measured mean energy deposit per pixel for electron tracks before stopping point](
+  images/electron-edep.png) 
+
+The measured mean energies correspond well to the theoretical expectation
+discussed earlier. The energy deposits becomes smaller with increasing distance 
+to the stopping point, i.e. with rising track energy. The value in pixel 15 
+is 21.8 keV, which also corresponds well to the theoretical expectation.
+
+The full energy distributions are shown for some pixels. They agree well
+with the Landau distributions fitted to the histograms, shown as dashed lines.
+
+ > ![Energy deposit per pixel for electrons](
+  images/electron-edep-Landau.png) 
+
 
 
 ### Interactions of γ rays with silicon 
@@ -606,10 +632,16 @@ electrons at the end of their reach.
 
 The energy spectrum ist typically very steeply falling, and any modelling strongly
 depends on the properties of ambient radiation under the given environmental conditions.
-With a high-rate γ source, special features may become visible in the energy spectrum
-on top of the background from ambient radiation.
 
-!!! should try 50keV gammas from Am-241 !!!
+A clean source of photons of 59.5 keV is obtained by shielding the α particles 
+of an Am-241 source. The energy spectrum of clusters with less than 5 pixels
+is shown in histogram below. The photo-peak at 59.5 keV is clearly visible, along
+with entries at lower-energy. The maximum energy of electrons produced by
+Compton scattering of the incident photons 19 keV is also clearly visible, 
+along with other low-energy entries stemming from X-rays produced in the source
+or in the sensor material.  
+
+> ![from shielded Americium](images/Egamma_from_shielded_Am.png)
 
 
 ### Ambient radiation 
@@ -700,33 +732,46 @@ nuclei which contribute to the recorded decay products.
 
 ### Absorption of γ rays in materials
 
-Studies of the absorption of γ rays in different materials as a function of the
-depth of traversed material and the initial γ energy are also straight-forward
+Studies of the absorption of γ rays in different materials as a function of 
+the depth of traversed material and the initial γ energy are straight-forward
 with the *miniPIX* detector. With a set of γ sources, like shielded Am-241,
 Cs-137, Na-22 or Co-60, a sufficiently large variation of initial 
 energies ranging from 60 to 1330 keV is available for such measurements. 
-Absorber plates made of lead with thicknesses in the range from 1 - 25 mm or 
-aluminum blocks of 15 - 25 mm thickness are also useful assets for this experiment.
+Absorber plates made of lead with thicknesses in the range from 1 - 25 mm 
+or aluminum blocks of 15 - 25 mm thickness are also useful assets for such
+experiments.
 
+The result of a sequence of measurements using a Cs-137 source with lead 
+absorber plates is shown in the figure below. Contrary to what was seen for 
+α spectra, the shape of the γ spectra remains almost unchanged when the 
+thickness of the absorption layer changes. The rate however, decreases 
+strongly with increasing absorber thickness. 
+
+>  ![Cs-137 γ spectra for different thickness of Pb absorber plates](images/Cs137-gamma_spectra.png) 
+
+This behavior indicates a qualitative difference between α and γ radiation. 
 γ rays only interact rarely in matter, and typically only one interaction 
-is seen in thin layers of absorber. As the radiation penetrates a depth $l$ of 
-material, the number of remaining photons $N(l)$ decreases by $dN$, while the 
-interaction probability is proportional to $N(l)$. This leads to an exponential 
-dependence of the remaining number of photons,  
-$N(l) = N_0 \cdot \exp{(-\mu  l)}$.
+is seen in thin layers of absorber. The interacting γ transfers its energy to
+an electron, which then gets absorbed in the material. As a consequence,
+the γ is removed from the incident beam. As the radiation penetrates a depth 
+$l$ of material, the number of remaining photons $N(l)$ decreases by $dN$, 
+while the interaction rate is proportional to $N(l)$. This leads to an 
+expected exponential dependence of the remaining number of photons, 
+$N(l) = N_0 \cdot \exp{(- \mu \, l)}$.
 $\mu$ is the mass absorption (or attenuation) coefficient of the material, 
 which can be determined in a sequence of measurements with varying absorber 
-thickness and incident γ energy.  
+thickness and incident γ energy. Often, the absorption length, $x_a = 1/\mu$
+is used instead of the attenuation coefficient. 
+This exponential behavior is confirmed in the plot below, which shows the
+measured γ rate as a function of the penetrated absorber thickness.
 
-!!! show measurements !!!
+> ![Cs-137 γ rates vs. thickness of Pb absorber plates](
+  images/gamma_absorption_Pb.png) 
 
-
-
-### Collection of further ideas
-
-- change **β incidence angle** to demonstrate the effect of the track length
-  in the sensitive volume on the deposited energy. 
-
-- detailed investigation of traces produced by photons, Compton spectrum?
-
-- ???
+The measurement at zero absorber thickness is clearly not described by the 
+fitted exponential function because this measurement also contains β tracks
+emitted by the Cs-137 source. Their clear separation from the electrons 
+induced by γ radiation is not possible using the signatures in the *miniPIX*,
+and therefore a first layer of absorber material is needed to get rid of the 
+β component. The measurements with at least one absorber plate confirm the
+expected exponential relationship between the γ rate and the absorber thickness.
