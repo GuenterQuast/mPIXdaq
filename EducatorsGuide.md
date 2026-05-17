@@ -83,7 +83,8 @@ on the readout chip.
 The deposited energy in each pixel is displayed as color-coded pixel in the form of 
 a two-dimensional image. Such images of different types of radiation give a direct
 impression of the ways how radiation interacts with matter: very localized energy
-deposits for α particles, long, bent traces from β particles, and - typically small - energy deposits from γ rays, which also stem from electrons (i.e. β particles)
+deposits for α particles, long, bent traces from β particles, and - typically 
+small - energy deposits from γ rays, which also stem from electrons (i.e. β particles)
 produced via the Compton process or the photo effect. At rather low rates, also 
 muons from cosmic rays are observed, which are characterized by straight tracks 
 with constant mean ionization along the trace.
@@ -96,7 +97,8 @@ the figure below.
   images/pixels-with-track.png)
 
 The basic operating principle of the detector depends on the p-n junction of p- 
-and n-type silicon semiconductors and should be well-known to students. It is analogous to other typical sensors for visible or infrared light, i.e. photo-diodes,
+and n-type silicon semiconductors and should be well-known to students. It is 
+analogous to other typical sensors for visible or infrared light, i.e. photo-diodes,
 solar cells or pixels in digital cameras. Electron-hole pairs are produced by 
 charged particles traversing the charge-depleted zone of the p-n junction, and 
 their number and hence the collected charge is proportional to the energy 
@@ -198,7 +200,8 @@ discussed below.
 ## Analysis of radiation from natural samples
 
 The high sensitivity, combined with the ability to clearly distinguish different
-types of radiation, offers to take a new approach to introducing the topic of radioactivity. Radiation from low-activity, natural sources is sufficient
+types of radiation, offers to take a new approach to introducing the topic of 
+radioactivity. Radiation from low-activity, natural sources is sufficient
 to identify typical signatures and relate them to the different properties 
 concerning their interaction and with matter. 
 
@@ -334,7 +337,7 @@ of  the principal axes (or the semi-major and semi-minor axes) and the angular
 orientation of the principal axis of the covariance ellipses of the clusters. 
 Almost identical values of the half-lengths classify a circular geometry, 
 while largely different values are characteristic of liner topologies. 
-The ratio of the two half-length it therefore used as a measure of  
+The ratio of the two half-length it therefore used as a measure of
 the "circularity" of the cluster, which already provides a good separation 
 of α and β particles.
 
@@ -483,17 +486,24 @@ or, if also low-energy α with one to three active pixels are to be included:
 
     is_clean_alpha = is_cand_alpha & (df['e_mx'] < 1200.)
 
-Such measurements of the energies of α particles as a function of the distance from the 
-source in steps of 5 mm are shown below. One channel in the spectrum corresponds to an 
-energy of 10 keV. At a distance of about 1.5 cm from the source, the highest energy of 3.7 MeV was seen. The other spectra at lower energies were recorded at increasing 
+An example of such a measurement with a thin, open Am-241 source and the 
+*miniPIX* placed at a distance of about 1 cm away from the source is shown
+below. The energy resolution (full width half maximum) is about 5%. 
+
+![Spectrum of α energies](images/Am241_alpha_3cm.png).
+
+A series of such measurements as a function of the distance from the source in steps 
+of 5 mm is shown below. One channel in the spectrum corresponds to an 
+energy of 10 keV. At a distance of about 1.5 cm from the source, the highest energy 
+of 3.7 MeV was seen. The other spectra at lower energies were recorded at increasing 
 distances in 5 mm steps.
 
 ![Spectra of α energies as a function of the penetration depth in air](
   images/alpha-spectrum_vs_distance.png).
 
-The distance between the peaks, i.e. the energy loss, rises at lower energies. 
-The energy loss amounts about 90 keV/mm at an energy of 3.4 MeV and increases to 
-190 keV/mm at 1.5 MeV. 
+The distance between the peaks, i.e. the energy loss, rises at lower energies, as
+expected.  The energy loss amounts about 90 keV/mm at an energy of 3.4 MeV and 
+increases to 190 keV/mm at 1.5 MeV. 
 
 The observed range of 2.7 cm for an energy of 3750 keV exceeds the one expected
 from the theoretical curves shown above. Such a range would correspond to a 
@@ -518,8 +528,8 @@ and not visible.
 ![α energy as a function of the penetration depth in air](
  images/energy_loss_of_alhpha_in_air.png)
 
-The agreement is not perfect, but acceptable. A careful calibration of the 
-*miniPIX* for high α energies is needed for precision studies. 
+The observed agreement is not perfect, but acceptable. A careful calibration 
+of the *miniPIX* for high α energies is needed for precision studies. 
 
 
 ### Measurement of the energy loss of β radiation.  
@@ -641,7 +651,7 @@ Compton scattering of the incident photons 19 keV is also clearly visible,
 along with other low-energy entries stemming from X-rays produced in the source
 or in the sensor material.  
 
-> ![from shielded Americium](images/Egamma_from_shielded_Am.png)
+> ![γ spectrum from shielded Americium](images/Egamma_from_shielded_Am.png)
 
 
 ### Ambient radiation 
@@ -747,7 +757,8 @@ absorber plates is shown in the figure below. Contrary to what was seen for
 thickness of the absorption layer changes. The rate however, decreases 
 strongly with increasing absorber thickness. 
 
->  ![Cs-137 γ spectra for different thickness of Pb absorber plates](images/Cs137-gamma_spectra.png) 
+>  ![Cs-137 γ spectra for different thickness of Fe absorber plates](
+  images/Cs137-gamma_spectra.png) 
 
 This behavior indicates a qualitative difference between α and γ radiation. 
 γ rays only interact rarely in matter, and typically only one interaction 
@@ -763,15 +774,76 @@ which can be determined in a sequence of measurements with varying absorber
 thickness and incident γ energy. Often, the absorption length, $x_a = 1/\mu$
 is used instead of the attenuation coefficient. 
 This exponential behavior is confirmed in the plot below, which shows the
-measured γ rate as a function of the penetrated absorber thickness.
+measured γ rate as a function of the penetrated thickness of iron absorbers.
 
-> ![Cs-137 γ rates vs. thickness of Pb absorber plates](
-  images/gamma_absorption_Pb.png) 
+> ![Cs-137 γ rates vs. thickness of Fe absorber plates](
+  images/gamma_absorption_Fe.png) 
 
-The measurement at zero absorber thickness is clearly not described by the 
-fitted exponential function because this measurement also contains β tracks
-emitted by the Cs-137 source. Their clear separation from the electrons 
-induced by γ radiation is not possible using the signatures in the *miniPIX*,
-and therefore a first layer of absorber material is needed to get rid of the 
-β component. The measurements with at least one absorber plate confirm the
-expected exponential relationship between the γ rate and the absorber thickness.
+Note that there was an absorber plate suppressing any α and β particles 
+emitted from the radioactive source. The measurements with additional 
+absorber plates behind the shield confirm the expected exponential 
+relationship between the γ rate and the absorber thickness.
+
+
+#### γ-absorption to classify materials
+
+Once the special behavior of γ ray absorption is established experimentally,
+a variation of the experiment demonstrates how to identify materials
+by their typical attenuation coefficient.   
+A material sample of thickness $d$ is placed between a γ-source with an 
+Aluminium absorber (to get rid of α and β radiation) and a miniPIX detector. 
+The rates $I$ and $I_0$ observed with and without the sample directly 
+yield the (linear) attenuation coefficient of the material:
+
+$\mu = ln(\frac{I_0}{I}) / d$. 
+
+If also the density of the probe is known, the mass absorption 
+coefficient, $\mu_m = \mu / \rho$ (in units of cm² / g) can be
+compared to tabulated values to determine the material type.
+
+Note that the attenuation coefficients determined with the simple set-up
+proposed here are smaller than the tabulated ones, because Compton-scatted
+photons are also registered, while - according to a strict definition - they
+should be excluded. This can be achieved by using collimation tubes 
+allowing only direct paths of γ-radiation from the source to the *miniPIX*. 
+
+
+## Sample analysis in *Jupyter* notebook 
+
+The *mPIXdaq* package contains a *Jupyter* notebook and some *Python* modules 
+in the subdirectory `analysis/` which illustrates many of the analysis steps
+described above. Small data samples in the subdirectory `data/` serve as
+examples to try out and further develop analysis code.
+
+-  **_Jupyter_ notebook** to analyze cluster data in subdirectory `analysis/`:
+
+    - `analyze_mPIXclusters.ipynb`
+    - `LandauFit.py` for fitting a Landau distribution 
+    - `peakFitter.py` to search for and fit a Gaussian to peaks in spectra
+
+- **Data sets** as examples for the *Jupyter* notebook analysis in subdirectory `data/`:
+
+    - BlackForestStone.yml.gz *# data recorded with a low-activity stone (Uranium ore) from the Black Forest*
+    - BlackForestStone.csv.gz *# properties of clusters from the Black-Forest stone*
+    - BlackForestStone_clusters.yml.gz *# cluster properties and pixel data from Black-Forest stone*
+    - gammaRadiation_clusters.yml.gz *# Black-Forest stone shielded with 3mm Aluminium*
+    - ambientRadiation_clusters.yml.gz *# long run with ambient radiation*
+    - Radon_clusters.yml.gz *# cluster and pixel data from Radon decay products* 
+
+The *Jupyter* notebook contains extensive documentation and should be self-sufficient
+to understand the analysis methods and algorithms and to adapt them for own studies. 
+After installation of the *Jupyter* environment, the notebook is started fom the 
+command line via `> jupyter-lab analyze_mPIXclusters.ipynb` . 
+
+The notebook covers the following topics:  
+
+1. Data import to *pandas* data frame
+2. Overview of features and data quality checks
+3. Classification of clusters
+4. Study of α particles
+5. Study of β radiation
+6. Study of γ interactions
+7. Identification of tracks from cosmic muons
+8. Rates and energies of α, β, γ radiation
+9. Access to and detailed analysis of pixel data
+10. Landau distribution of pixel energies along β tracks
