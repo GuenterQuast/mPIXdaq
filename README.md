@@ -433,10 +433,16 @@ explicitly specifying the file extension:
 **Histograms** displayed in the on-line graphical display may be saved using
 the control buttons in the *matplotlib* window. 
 
-A **_Jupyter_ notebook**, *analyze_mPIXclusters.ipynb*, is distributed as part 
-of the package and illustrates how to read and interpret cluster data. This
-notebook and some *Python* code are collected in the subdirectory 'analysis/'
+A **_Jupyter_ notebook**, *analysis/analyze_mPIXclusters.ipynb*, is distributed 
+as part of the package and illustrates how to read and interpret cluster data. 
+This notebook and some *Python* code are collected in the subdirectory 'analysis/'
 of the *mPIXdaq* package. 
+
+The *Python* program **ClusterSummary.py** in the subdirectory */analysis* reads 
+cluster data written with *mPIXdaq*, provides an overview of data and meta-data
+and counts α, β, γ and µ signatures. This script requires some parameters, which
+can be comfortably set using a graphical user interface **grun.py** that reads the
+argument list of a *Python* program to set parameters and execute the script. 
 
 
 ## Package Structure
@@ -473,8 +479,11 @@ The components, classes and scripts of the package are
       - class `controlGUI` for mouse-based control of the data-acquisition process
 
 - `mpixhelers` for decoding supported file formats and plotting of cluster data
-    - class `fileDecoders`
-    - function `plot_cluster(pxlist, num=0)`
+
+    - class fileDecoders to decode  various input file formats: mPIXdaq .npy and .yml and Advacam .txt and .clog
+    - class clusterReader() to read (and analyze) pixel clusters written with mPIXdaq
+    - function plot_cluster() to plot energy map of pixel cluster
+    - class shmManager for management of shared memory blocks
 
 - `physics_tools` for calculations of the (mean) energy deposits 
 
@@ -487,6 +496,8 @@ The components, classes and scripts of the package are
     - `ClusterSummary.py` for reading cluster data and providing a summary
     - `LandauFit.py` for fitting a Landau distribution 
     - `peakFitter.py` to search for and fit a Gaussian to peaks in spectra
+    - `grun.py` is an argparse GUI-Runner to display and set arguments in a GUI 
+       and start scrip execution (for those who struggle with the command line)
 
 - subdirectory `data/` contains some small data sets as examples for the *Jupyter* notebook
 
@@ -612,6 +623,51 @@ class fileDecoders:
      """
 ```
 
+
+```
+class readClusters:
+   """Read cluster data written with mPIXdaq, print meta data and statistics
+
+    Default cuts on cluster features are used to classify clusters as ɑ, β or γ signatures.
+
+      ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
+      β: shape is not round, low ionization per pixel, >5 pixels
+      γ: not (ɑ or β)
+
+    Methods:
+
+       * __init__(): instantiate class clusterReader and - optionally - set input file name
+       * set_cuts(): set cut values
+          - small_cut: separate small and large clusters
+          - circularity_cut: round topology
+          - flatness_cut: flat energy distribution
+          - emean_cut: energy loss per pixel (only used if emx not in feature list)
+          - emx_cut: maximum pixel energy
+          - no_saturation:  ignore clusters with saturated pixels
+       * parse_args():  read command line arguments if used interactively
+       * read_data(): load data in yaml formt in pandas data frame
+       * set_selection_masks(): define boolean masks to select ɑ, β and γ
+       * get_statistics(): count signatures and provide parameters of energy distributions
+       * plot(): plot energy distributions of ɑ, β and γ
+       * __call__(): execute read_data(), set_selection_masks() and get_statistics()
+    """
+```
+
+
+```
+def pxl2map(pxlist):
+    """Create pixel energy map from pixel list
+
+    Args:
+      - pxlist: list of pixels [ ..., [px_idx, px_energy], ...]
+      - num: int, for numbering figures
+
+    Returns:
+      - numpy array
+    """
+```
+
+
 ```
 plot_cluster(pxlist, num=0):
     """Plot energy map of pixel cluster
@@ -624,6 +680,19 @@ plot_cluster(pxlist, num=0):
       - matplotlib figure
     """
 ```
+
+```
+class shmManager:
+    """simple management of shared memory blocks
+
+    class methods:
+      - def get_sharedMem(name, size): create or link to shared memory
+
+      do not forget to close() and finally unlink() all requested blocks
+      in calling process
+    """
+```
+
 
 #### mplhelpers.py
 

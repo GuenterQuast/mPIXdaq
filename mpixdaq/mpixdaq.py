@@ -3,7 +3,7 @@
 
 Code for reading data from device taken from examples provided by the manufacturer,
 see https://wiki.advacam.cz/wiki/Python_API
-
+argparse
 This code depends on standard libraries from Python's scientific ecosystem
 
   - numpy
@@ -1245,21 +1245,10 @@ class runDAQ:
         - event loop controlling data acquisition, data output to file and graphical display
     """
 
-    def __init__(self, wd_path=None):
-        """initialize:
+    @staticmethod
+    def argparser():
+        """parse command line arguments for mPIXdaq"""
 
-        - options from command line arguments
-        - miniPIX detector or optionally input from file
-        - graphics display
-        """
-
-        # - set current directory as working directory if no path given
-        if wd_path is None:
-            #    wd_path = os.getenv("HOME")
-            wd_path = os.getcwd()
-        self.wd_path = wd_path
-
-        # - parse command line arguments
         parser = argparse.ArgumentParser(description="read, analyze, display and histogram data from miniPIX device")
         parser.add_argument('-v', '--verbosity', type=int, default=1, help='verbosity level (1)')
         parser.add_argument('-o', '--overlay', type=int, default=4, help='number of frames to overlay in graph (4)')
@@ -1282,7 +1271,24 @@ class runDAQ:
         parser.add_argument('--guiControl', action='store_true', default=False, help='switch on gui control')
         parser.add_argument('--no-guiControl', dest='guiControl', action='store_false', help='switch off gui control')
 
-        args = parser.parse_args()
+        return parser
+
+    def __init__(self, wd_path=None):
+        """initialize:
+
+        - options from command line arguments
+        - miniPIX detector or optionally input from file
+        - graphics display
+        """
+
+        # - set current directory as working directory if no path given
+        if wd_path is None:
+            #    wd_path = os.getenv("HOME")
+            wd_path = os.getcwd()
+        self.wd_path = wd_path
+
+        # parse command-line arguments
+        args = self.argparser().parse_args()
 
         timestamp = time.strftime('%y%m%d-%H%M', time.localtime())
 
@@ -1632,7 +1638,11 @@ class runDAQ:
         # start daq loop
         self.t_start = time.time()
         if mpixControl.kbd_control:
-            print("\n" + 25 * ' ' + "\033[36m type 'E<ret>' or close graphics window to end" + "\033[31m", end='\r')
+            print(
+                "\n" + 25 * ' ' + "\033[36m type 'E<ret>' or close graphics window to end" + "\033[31m",
+                end='\r',
+                flush=True,
+            )
         try:
             while (self.dt_alive < self.run_time) and mpixControl.mplActive.is_set() and mpixControl.runActive.is_set():
                 # check kbd input
@@ -1649,7 +1659,7 @@ class runDAQ:
                 # wait here if paused
                 if not mpixControl.mpixActive.is_set():
                     if mpixControl.kbd_control:
-                        print("  Paused - 'R' to resume     ", end="\r")
+                        print("  Paused - 'R' to resume     ", end="\r", flush=True)
                     self.mpixgraph_fig.canvas.start_event_loop(0.01)  # keep graphics window alive
                     if mpixControl.gui_control:
                         mpixControl.statQ.put(stat + " - paused")
@@ -1724,7 +1734,7 @@ class runDAQ:
                 self.fps = i_frame / self.dt_active
                 stat = f"#{i_frame}  {self.dt_active:.0f}s  {self.fps:0.1f}fps "
                 if mpixControl.kbd_control:
-                    print(stat, end="\r")
+                    print(stat, end='\r')
                 if mpixControl.gui_control:
                     mpixControl.statQ.put(stat + "  " + self.mpixvis.statistics)
             else:  # normal end of while
