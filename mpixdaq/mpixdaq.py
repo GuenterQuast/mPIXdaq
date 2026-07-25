@@ -60,8 +60,9 @@ from scipy import ndimage
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+from matplotlib.widgets import Button
 
-from .mplhelpers import bhist, scatterplot, run_controlGUI
+from .mplhelpers import bhist, scatterplot
 from .mpixhelpers import fileDecoders, shmManager
 
 
@@ -129,7 +130,6 @@ class mpixControl:
 
     # set up Queues
     cmdQ = Queue()  # form commands
-    statQ = Queue()  # for statistics
     tempQ = Queue()  # sensor temperature
 
     # set default device information (assuming a miniPIX EDU is connected)
@@ -143,7 +143,6 @@ class mpixControl:
 
     # define control method
     kbd_control = True
-    gui_control = False
 
     @classmethod
     def keyboard_input(cls):
@@ -208,21 +207,6 @@ class mpixControl:
         if mpixControl.kbd_control:  # start a background thread to check for keyboard input
             self.kbdthread = Thread(name="kbdInput", target=mpixControl.keyboard_input)
             self.kbdthread.start()
-
-        if mpixControl.gui_control:  # start a background process for controlGUI
-            # define dict for up to 8 buttons, key=name, values = [position, command]
-            button_dict = {"End": [5, "E"], "Pause": [3, "P"], "Resume": [2, "R"]}
-            # queue for status text
-            self.guiProc = Process(
-                name="ControlGUI",
-                target=run_controlGUI,
-                args=(mpixControl.cmdQ, "miniPIX DAQ", mpixControl.statQ, button_dict),
-            )
-            self.guiProc.start()
-
-    def __del__(self):
-        if mpixControl.gui_control:
-            self.guiProc.terminate()
 
 
 # - class handling data acquisition from the miniPIX device - - - - - - - - - -
@@ -871,6 +855,26 @@ class mpixGraphs:
         """call-back for matplotlib 'close_event'"""
         mpixControl.mplActive.clear()
 
+    def on_end_button_clicked(self, event):
+        # end
+        mpixControl.cmdQ.put('E')
+
+    def on_pr_button_clicked(self, event):
+        # pause/resume
+        if mpixControl.mpixActive.is_set():
+            # in active mode, pause
+            mpixControl.cmdQ.put('P')
+            # toggle label of button
+            self.button_pr.label.set_text('Resume')
+            if not mpixControl.from_file:
+                self.stat_text.set_text("- - paused - -")
+        else:
+            # in paused mode, resume
+            mpixControl.cmdQ.put('R')
+            self.button_pr.label.set_text('Pause')
+            if not mpixControl.from_file:
+                self.stat_text.set_text('')
+
     def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, prescale=1):
         """initialize figure with pixel image, rate history and two histograms and a scatter plot
 
@@ -937,6 +941,18 @@ class mpixGraphs:
         self.fig.canvas.mpl_connect('close_event', self.on_mpl_close)
         mpixControl.mplActive.set()
 
+        #  add control buttons for end and pause/resume
+        # End button
+        self.ax_button_end = self.fig.add_axes([0.94, 0.9725, 0.05, 0.025])
+        self.button_end = Button(self.ax_button_end, 'END', color='0.25', hovercolor="0.5")
+        self.button_end.on_clicked(self.on_end_button_clicked)
+        self.button_end.label.set_color('red')
+        # pause/resume button
+        self.ax_button_pr = self.fig.add_axes([0.88, 0.9725, 0.05, 0.025])
+        self.button_pr = Button(self.ax_button_pr, 'Pause', color='0.25', hovercolor="0.5")
+        self.button_pr.on_clicked(self.on_pr_button_clicked)
+        self.button_pr.label.set_color('wheat')
+
         # Print header
         # - HW info
         if mpixControl.from_file:
@@ -961,7 +977,7 @@ class mpixGraphs:
             badpixel_map = np.ma.masked_where(bp == 1, bp).reshape((self.npx, self.npx))
             # badpixel_map = bp.reshape((self.npx, self.npx))
         #  pixel image
-        self.axim = self.fig.add_subplot(gs[:, :col1])
+        self.axim = self.fig.add_subplot(gs[1:, :col1])
         self.axim.set_title("Pixel Energy Map " + self.unit, y=0.975, size="x-large")
         self.axim.set_xlabel("# x        ", loc="right")
         self.axim.set_ylabel("# y             ", loc="top")
@@ -1063,7 +1079,7 @@ class mpixGraphs:
         )
 
         # - scatter plot: cluster energies & sizes
-        self.ax3 = self.fig.add_subplot(gs[11:15, col2:])
+        self.ax3 = self.fig.add_subplot(gs[11 : nrows - 1, col2:])
         mxx = 11999
         bex = np.linspace(0.0, mxx, 300, endpoint=True)
         mxy = 55
@@ -1225,6 +1241,7 @@ class mpixGraphs:
                 self.i_frame_l = i_frame
                 self.dt_active_l = dt_active
                 self.stat_text.set_text(f"{fps:.1f} fps    {mpixControl.tempQ.get():.1f} °C")
+
             self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
             # the following code for re-drawing does not work with TkAgg
             # self.fig.canvas.update()
@@ -1267,7 +1284,6 @@ class runDAQ:
         parser.add_argument(
             '--no-kbdControl', dest='nkbdControl', action='store_true', help='switch off keyboard control'
         )
-        parser.add_argument('--no-guiControl', dest='nguiControl', action='store_true', help='switch off gui control')
 
         return parser
 
@@ -1327,7 +1343,6 @@ class runDAQ:
         mpixControl.daqSettings['acq_time'] = self.acq_time
         mpixControl.daqSettings['acq_count'] = self.acq_count
         mpixControl.kbd_control = not args.nkbdControl  # keyboard control
-        mpixControl.gui_control = not args.nguiControl  # gui control
 
         # - conditional import
         if self.out_filename is not None and '.npy' in self.out_filename:
@@ -1474,7 +1489,7 @@ class runDAQ:
         if self.cluster_filename is not None and self.prescale_analysis != 1:
             print("*!!* analysis prescaling disabled to write cluster information for all frames")
 
-        # set up kbd and/or gui control
+        # set active flag
         mpixControl.runActive.set()
         self.mpixControl = mpixControl()
 
@@ -1659,8 +1674,6 @@ class runDAQ:
                     if mpixControl.kbd_control:
                         print("  Paused - 'R' to resume     ", end="\r", flush=True)
                     self.mpixgraph_fig.canvas.start_event_loop(0.01)  # keep graphics window alive
-                    if mpixControl.gui_control:
-                        mpixControl.statQ.put(stat + " - paused")
                     time.sleep(0.1)
                     continue
 
@@ -1733,8 +1746,6 @@ class runDAQ:
                 stat = f"#{i_frame}  {self.dt_active:.0f}s  {self.fps:0.1f}fps "
                 if mpixControl.kbd_control:
                     print(stat, end='\r')
-                if mpixControl.gui_control:
-                    mpixControl.statQ.put(stat + "  " + self.mpixvis.statistics)
             else:  # normal end of while
                 if not mpixControl.mplActive.is_set():
                     mpixControl.runActive.clear()
@@ -1799,10 +1810,6 @@ class runDAQ:
                 # last chance to drain dataQ
                 while not self.daq.dataQ.empty():
                     _ = self.daq.dataQ.get()
-
-            # terminate control gui if still active
-            if mpixControl.gui_control and self.mpixControl.guiProc.is_alive():
-                self.mpixControl.guiProc.terminate()
 
             # wait for kbd control to exit
             if mpixControl.kbd_control:

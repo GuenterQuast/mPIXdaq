@@ -427,7 +427,7 @@ class clusterReader:
             is_saturating = self.df['e_mx'] > 1200
         else:
             is_saturating = self.df['Epix_mean'] > 210
-        is_clean_alpha = is_alpha & ~is_saturating
+        self.is_clean_alpha = is_alpha & ~is_saturating
 
         # *==* definition of β candidates (long non-alpha tracks with low small dEdx)
         shape_is_beta = ~shape_is_alpha & ~is_small
@@ -444,7 +444,7 @@ class clusterReader:
 
         # export selection
         if self.no_saturation:
-            self.sel_alpha = is_clean_alpha  # well-measured alphas only
+            self.sel_alpha = self.is_clean_alpha  # well-measured alphas only
         else:
             self.sel_alpha = is_alpha
         # self.sel_alpha = is_cand_alpha  # alternative: selection based only on dEdx
@@ -473,9 +473,6 @@ class clusterReader:
 
         # create 2.5 sigma truncated samples (to avoid outliers)
         _k = 'energy'
-        self.c_alpha, _low, _high = sigmaclip(self.df[self.sel_alpha][_k], 2.5, 2.5)
-        self.c_beta, _low, _high = sigmaclip(self.df[self.sel_beta][_k], 2.5, 2.5)
-        self.c_gamma, _low, _high = sigmaclip(self.df[self.sel_gamma][_k], 2.5, 2.5)
 
         # *==* collect statistics
         #  - number of events per class (number of True values in masks)
@@ -491,10 +488,14 @@ class clusterReader:
         d['beta']['r'] = self.N_beta / _tl
         d['gamma']['r'] = self.N_gamma / _tl
         #  - trimmed mean energy
+        # self.c_alpha, _low, _high = sigmaclip(self.df[self.sel_alpha][_k], 2.5, 2.5)
+        self.c_alpha, _low, _high = sigmaclip(self.df[self.is_clean_alpha][_k], 2.5, 2.5)
+        self.c_beta, _low, _high = sigmaclip(self.df[self.sel_beta][_k], 2.5, 2.5)
+        self.c_gamma, _low, _high = sigmaclip(self.df[self.sel_gamma][_k], 2.5, 2.5)
         d['alpha']['E'] = self.c_alpha.mean()
         d['beta']['E'] = self.c_beta.mean()
         d['gamma']['E'] = self.c_gamma.mean()
-        #  - sigma of energy distribution
+        #  - sigma of energy distribution from truncated mean
         d['alpha']['sE'] = self.c_alpha.std()
         d['beta']['sE'] = self.c_beta.std()
         d['gamma']['sE'] = self.c_gamma.std()
@@ -547,6 +548,7 @@ class clusterReader:
         f = 10 ** int(np.log10(mx / 5))
         _bins = np.linspace(0, mx, int(mx / f) + 1)
         _rc_hist = stacked_hists(_key, _bins)
+        plt.hist(self.df[self.is_clean_alpha][_key], _bins, color='red', alpha=0.5)
         plt.xlabel("Cluster energy (keV)")
         plt.ylabel(f"Counts / {f} keV")
         _tl = self.T_alive
