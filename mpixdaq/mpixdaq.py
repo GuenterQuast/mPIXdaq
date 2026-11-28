@@ -274,7 +274,7 @@ class miniPIXdaq:
         # enable output of pixel energies (ToT = Time over Threshold)
         OPMs = {"MEDIPIX": 0, "TOT": 1}
         pixcfg.setModeAll(OPMs["TOT"])
-        if self.dev.useCalibration(1):  # pixel values in keV
+        if self.dev.useCalibration(True):  # pixel values in keV
             print("!!! Could not enable device calibration")
         else:
             print("*==* running in ToT mode converted to keV")
