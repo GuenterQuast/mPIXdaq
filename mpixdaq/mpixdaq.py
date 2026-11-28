@@ -274,10 +274,12 @@ class miniPIXdaq:
         # enable output of pixel energies (ToT = Time over Threshold)
         OPMs = {"MEDIPIX": 0, "TOT": 1}
         pixcfg.setModeAll(OPMs["TOT"])
-        if self.dev.useCalibration(True):  # pixel values in keV
-            print("!!! Could not enable device calibration")
-        else:
+
+        # check if calibration data (in .xml file) is available, exit if not
+        if self.dev.hasCalibration():
             print("*==* running in ToT mode converted to keV")
+        else:
+            exit("!!! no calibration data found - provide calibration XML file!")
 
         # set parameters controlling data acquisition from mpixControl
         #  -  ac_count, ac_time, fileType, fileName
