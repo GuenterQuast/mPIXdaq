@@ -1,4 +1,4 @@
-"""ADVACAM pixet1.8.4 library for arm64
+"""ADVACAM pixet1.8.6 library for arm64
 
 Note: arm version also depends on library zest.so, which
  is only found by linker if the current directory is in $LD_LIBRARY_PATH:

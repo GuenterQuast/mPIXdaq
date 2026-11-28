@@ -1,4 +1,4 @@
-"""ADVACAM pixet1.8.4 library for mac"""
+"""ADVACAM pixet1.8.6 library for mac"""
 
 import os
 import sys

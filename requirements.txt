@@ -1,5 +1,5 @@
 # requirements for mPIXdaq
-# - standard system packages 
+# - standard system packages
 # argparse
 # gzip
 # os
@@ -11,7 +11,7 @@
 # time
 # threading
 # zipfile
-# 
+#
 # special requirements
 matplotlib
 numpy

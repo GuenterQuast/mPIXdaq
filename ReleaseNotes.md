@@ -46,4 +46,7 @@
   
 ## [1.1.2] - 26-11-28
   - added Pause/Resume and End buttons to graphics window
+
+## towards 1.2.0 
+  - based on release 1.8.6 of ADVACAM SDK (2026-11-19)  
   

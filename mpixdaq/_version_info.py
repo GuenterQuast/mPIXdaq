@@ -7,8 +7,8 @@
 """
 
 major = 1
-minor = 1
-revision = 2
+minor = 2
+revision = 0
 suffix = "b"  # for suffixes such as 'rc' or 'beta' or 'alpha'
 
 

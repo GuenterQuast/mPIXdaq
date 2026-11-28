@@ -1,2 +1,2 @@
 # version of pixet API
-pixetVersion = "1.8.5"
+pixetVersion = "1.8.6"

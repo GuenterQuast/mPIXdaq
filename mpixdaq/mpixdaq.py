@@ -85,7 +85,7 @@ def import_pixet():
     if mach == 'x86_64':
         advacam_libs = ".advacam_x86_64"
     elif mach == 'aarch64' and arch[0] == "32bit":
-        advacam_libs = ".advacam_armhf"
+        exit("!!! 32bit arm no more supported")
     elif mach == 'aarch64' and arch[0] == "64bit":
         advacam_libs = ".advacam_arm64"
     elif syst == "Darwin":
@@ -248,35 +248,32 @@ class miniPIXdaq:
             return
 
         # start miniPIX software
-        rc = pypixet.start()
-        if rc != 0:
-            print("!!! return code from pypixet.start():", rc)
-            return
-        if not pypixet.isrunning():
-            print("!!! pipixet did not start!")
-            return
-        self.pixet = pypixet.pixet
         try:
-            print("*==*       pypixet vers.", self.pixet.pixetVersion())
-        except AttributeError:  # printing of version number no more implemented in 1.8.5, so use local one
-            print("*==*       pypixet version", pixetVersion)
-        devs = self.pixet.devicesByType(self.pixet.PX_DEVTYPE_MPX2)  # miniPIX uses the mediPIX 2 chip
+            rc = pypixet.start()
+            if not pypixet.isrunning():
+                print("!!! pipixet did not start!")
+                return
+        except pypixet.PixetError as e:
+            print(f"!!! error starting pypixet", e)
+
+        self.pixet = pypixet.pixet
+        print("       pypixet vers.", self.pixet.VERSION)
+        devs = self.pixet.devicesByType(self.pixet.DevType.MPX2)  # miniPIX (EDU) uses the mediPIX2 chip
         if len(devs) == 0:
             print("!!! no miniPIX device found")
             return
         # retrieve device parameters
-        self.id = 0
+        self.id = 0  # use first connected device
         self.dev = devs[self.id]
-        print(f"*==* found device {self.dev.parameters().get('DeviceName').getString()} id: {self.dev.deviceID()}")
+        print(f"*==* found device {self.dev.fullName()}")
         self.get_device_info()
         mpixControl.deviceInfo = self.deviceInfo  # set mpixcontrol sensor info
         self.npx = self.deviceInfo["width"]
-        # options for data acquisition
-        # OPMs = ["PX_TPXMODE_MEDIPIX", "PX_TPXMODE_TOT", "PX_TPXMODE_1HIT", "PX_TPXMODE_TIMEPIX"]
         # device initialization
-        pixcfg = self.dev.pixCfg()  # Create the pixels configuration object
-        # enable output of pixel energies
-        pixcfg.setModeAll(self.pixet.PX_TPXMODE_TOT)
+        pixcfg = self.dev.pixcfg  # Create the pixels configuration object
+        # enable output of pixel energies (ToT = Time over Threshold)
+        OPMs = {"MEDIPIX": 0, "TOT": 1}
+        pixcfg.setModeAll(OPMs["TOT"])
         if self.dev.useCalibration(1):  # pixel values in keV
             print("!!! Could not enable device calibration")
         else:
@@ -312,11 +309,11 @@ class miniPIXdaq:
         #!v184        self.deviceInfo["height"] = self.dev.height(self.id)
         self.deviceInfo["width"] = self.dev.width()
         self.deviceInfo["height"] = self.dev.height()
-        pars = self.dev.parameters()
-        self.deviceInfo["dn"] = pars.get("DeviceName").getString()
-        self.deviceInfo["fw"] = pars.get("Firmware").getString()
-        self.deviceInfo["temp"] = pars.get("Temperature").getDouble()
-        self.deviceInfo["bias"] = pars.get("BiasSense").getDouble()
+        pars = self.dev.params
+        self.deviceInfo["dn"] = pars.getValue("DeviceName")
+        self.deviceInfo["fw"] = pars.getValue("Firmware")
+        self.deviceInfo["temp"] = pars.getValue("Temperature")
+        self.deviceInfo["bias"] = pars.getValue("BiasSense")
 
     def print_device_info(self):
         print("miniPIX device info:")
@@ -334,11 +331,7 @@ class miniPIXdaq:
         hasCalibration = self.dev.hasCalibration()
         npx = self.npx
         if hasCalibration:
-            a = [0] * npx * npx
-            b = [0] * npx * npx
-            c = [0] * npx * npx
-            t = [0] * npx * npx
-            self.dev.calibrationDataAbct(self.id, a, b, c, t)
+            a, b, c, t = self.dev.calibrationDataAbct(self.id)
             a = np.array(a)
             b = np.array(b)
             c = np.array(c)
@@ -361,8 +354,9 @@ class miniPIXdaq:
 
             n: number of finished frames
         """
+
         # get frame and store in ring buffer
-        frame = self.dev.lastAcqFrameRefInc()
+        frame = self.dev.lastAcqFrame()
         if mpixControl.mpixActive.is_set():
             # store data while running
             self.fBuffer[self._w_idx, :] = np.asarray(frame.data())[:]
@@ -371,7 +365,6 @@ class miniPIXdaq:
                 self.fBuffer[self._w_idx][mpixControl.badpixel_list] = -1
             self.dataQ.put(self._w_idx)
             self._w_idx = self._w_idx + 1 if self._w_idx < self.Nbuf - 1 else 0
-        frame.destroy()
 
     def __call__(self):
         """Read *ac_count* frames with *ac_time* exposure time each;
@@ -380,20 +373,17 @@ class miniPIXdaq:
 
         # register call-back function
         #      version-dependent code needed due to Advacam breaking the interface
-        if pixetVersion in ("1.8.3", "1.8.4"):
-            clbArgs = (0, self.clb_acq_done)
-        else:
-            clbArgs = (self.clb_acq_done,)
-        self.dev.registerEvent(self.pixet.PX_EVENT_ACQ_FINISHED, *clbArgs)
-        while not mpixControl.endEvent.is_set():  # keep running while active
-            if mpixControl.tempQ.empty():
-                mpixControl.tempQ.put(self.dev.parameters().get("Temperature").getDouble())
-            if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
-                rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time, self.pixet.PX_FTYPE_NONE, "")
-                if rc_clb != 0:
-                    exit(f"!!! miniPIX error setting up callback, return code {rc_clb}")
+        try:
+            self.dev.registerEvent(self.pixet.EventName.ACQ_FINISHED, self.clb_acq_done)
+            while not mpixControl.endEvent.is_set():  # keep running while active
+                if mpixControl.tempQ.empty():
+                    mpixControl.tempQ.put(self.dev.params.getValue("Temperature"))
+                if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
+                    rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time, "")
             else:  # in paused mode, wait a bit
                 time.sleep(0.1)
+        except pypixet.PixetError as e:
+            exit(f"!!! miniPIX error setting up callback:", e)
 
         print("miniPIXdaq: endEvent seen")
         #!v184        self.pixet.exitPixet()
