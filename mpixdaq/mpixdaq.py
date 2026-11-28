@@ -269,20 +269,19 @@ class miniPIXdaq:
         self.get_device_info()
         mpixControl.deviceInfo = self.deviceInfo  # set mpixcontrol sensor info
         self.npx = self.deviceInfo["width"]
-        # device initialization
-        pixcfg = self.dev.pixcfg  # Create the pixels configuration object
-        # enable output of pixel energies (ToT = Time over Threshold)
-        OPMs = {"MEDIPIX": 0, "TOT": 1}
-        pixcfg.setModeAll(OPMs["TOT"])
 
-        # check if calibration data (in .xml file) is available, exit if not
+        # device initialization
+        # - operation modes: 0: hit count, 1: time-over-threshold, 2: 1-hit, 3: time-of-arrival
+        OPMs = {"count": 0, "ToT": 1, "1hit": 2, "ToA": 3}
+        # - enable ToT (calibrated to become pixel energies)
+        self.dev.pixcfg.setModeAll(OPMs["ToT"])
+        # - check if calibration data (in .xml file) is available, exit if not
         if self.dev.hasCalibration():
             print("*==* running in ToT mode converted to keV")
         else:
             exit("!!! no calibration data found - provide calibration XML file!")
-
-        # set parameters controlling data acquisition from mpixControl
-        #  -  ac_count, ac_time, fileType, fileName
+        # - set parameters controlling data acquisition
+        #    -  ac_count, ac_time, (fileName)
         self.ac_count = mpixControl.daqSettings['acq_count']
         self.ac_time = mpixControl.daqSettings['acq_time']
 
@@ -293,7 +292,7 @@ class miniPIXdaq:
         # ... or in shared system memory, accessible across processes
         self.fBuffer = mpixControl.get_fbuffer(nbuf=self.Nbuf)
 
-        # Queue for synchronization & data transfer from buffer,
+        # creae Queue for synchronization & data transfer from buffer,
         #    with fewer slots than buffers to enforce blocking if no buffer space is left
         self.dataQ = Queue(self.Nbuf - 2)
         self._w_idx = 0
@@ -307,8 +306,6 @@ class miniPIXdaq:
         self.deviceInfo["type"] = self.dev.sensorType(self.id)
         self.deviceInfo["pitch"] = self.dev.sensorPitch(self.id)
         self.deviceInfo["thickness"] = self.dev.sensorThickness(self.id)
-        #!v184        self.deviceInfo["width"] = self.dev.width(self.id)
-        #!v184        self.deviceInfo["height"] = self.dev.height(self.id)
         self.deviceInfo["width"] = self.dev.width()
         self.deviceInfo["height"] = self.dev.height()
         pars = self.dev.params
@@ -381,14 +378,13 @@ class miniPIXdaq:
                 if mpixControl.tempQ.empty():
                     mpixControl.tempQ.put(self.dev.params.getValue("Temperature"))
                 if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
-                    rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time, "")
-            else:  # in paused mode, wait a bit
+                    rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time)
+            else:  # wait a bit if in paused mode
                 time.sleep(0.1)
         except pypixet.PixetError as e:
             exit(f"!!! miniPIX error setting up callback:", e)
 
         print("miniPIXdaq: endEvent seen")
-        #!v184        self.pixet.exitPixet()
         mpixControl.close_sharedMem()
 
     def __del__(self):
