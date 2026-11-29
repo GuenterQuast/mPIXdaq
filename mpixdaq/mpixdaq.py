@@ -136,6 +136,7 @@ class mpixControl:
     #          overwritten when connecting a device or by deviceInfo block from input file
     deviceInfo = {"dn": "eduMiniPIX (?)", "id": None, "pitch": 55.0, "width": 256, "height": 256}
 
+    # parameters for miniPIX data acquisition
     daqSettings = {"acq_time": 0.5, "acq_count": 10}
 
     # assume sensor has no bad pixels (overwritten in runDAQ)
@@ -280,10 +281,11 @@ class miniPIXdaq:
             print("*==* running in ToT mode converted to keV")
         else:
             exit("!!! no calibration data found - provide calibration XML file!")
+
         # - set parameters controlling data acquisition
         #    -  ac_count, ac_time, (fileName)
-        self.ac_count = mpixControl.daqSettings['acq_count']
         self.ac_time = mpixControl.daqSettings['acq_time']
+        self.ac_count = mpixControl.daqSettings['acq_count']
 
         # set up shared ring buffer for data collection ...
         self.Nbuf = 8
@@ -296,6 +298,22 @@ class miniPIXdaq:
         #    with fewer slots than buffers to enforce blocking if no buffer space is left
         self.dataQ = Queue(self.Nbuf - 2)
         self._w_idx = 0
+
+        # set up data acquisition mode
+        #  - use call-back mode only for short acquisition times
+        clb_mode = True if self.ac_time < 0.5123 else False
+        if self.ac_time < 0.5123:
+            self.clb_mode = True
+            # register call-back function
+            self.dev.registerEvent(self.pixet.EventName.ACQ_FINISHED, self.clb_acq_done)
+        else:
+            self.clb_mode = False
+            # optimize number of frames to overay
+            _count = int((self.ac_time + 0.25) / 0.5)  # approx. 0.5 s per frame
+            self.ac_count = _count  # read nḿ´multiple frames (avoids blocking on RaspberryPi)
+            self.ac_time /= self.ac_count  # overlay ac_count frames
+            mpixControl.daqSettings['acq_count'] = self.ac_count  # store in global space
+        print(" ** daq in call-back mode", clb_mode)
 
     def get_device_info(self):
         """get and store device parameters in dictionary"""
@@ -370,26 +388,18 @@ class miniPIXdaq:
         return pointer to data in buffer via Queue
         """
 
-        # use call-back mode only for short acquisition times
-        clb_mode = True if self.ac_time < 0.5123 else False
-        if self.ac_time < 0.5123:
-            clb_mode = True
-            # register call-back function
-            self.dev.registerEvent(self.pixet.EventName.ACQ_FINISHED, self.clb_acq_done)
-        else:
-            clb_mode = False
-            self.ac_count = 1  # for long acquistion times, read only one event a a time
-        print(" ** daq in call-back mode", clb_mode)
-
         # start readout-loop
         try:
             while not mpixControl.endEvent.is_set():  # keep running while active
                 if mpixControl.tempQ.empty():  # update chip temperature
                     mpixControl.tempQ.put(self.dev.params.getValue("Temperature"))
                 if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
-                    rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time)
-                    if ~clb_mode:
-                        self.clb_acq_done(self.ac_count)
+                    if self.clb_mode:
+                        rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time)
+                    else:
+                        # add multiple frames into one
+                        rc = self.dev.doSimpleIntegralAcquisition(self.ac_count, self.ac_time, "")
+                        self.clb_acq_done(1)
             else:  # wait a bit if in paused mode
                 time.sleep(0.1)
         except pypixet.PixetError as e:
@@ -1269,7 +1279,6 @@ class runDAQ:
         parser.add_argument('-v', '--verbosity', type=int, default=1, help='verbosity level (1)')
         parser.add_argument('-o', '--overlay', type=int, default=4, help='number of frames to overlay in graph (4)')
         parser.add_argument('-a', '--acq_time', type=float, default=0.5, help='acquisition time/frame in seconds (0.5)')
-        parser.add_argument('-c', '--acq_count', type=int, default=20, help='frame count for readout via callback (20)')
         parser.add_argument('-f', '--file', type=str, default='', help='file to store frame data')
         parser.add_argument('-w', '--writefile', type=str, default='', help='file to write cluster data')
         parser.add_argument('-t', '--time', type=int, default=36000, help='run time in seconds (36000)')
@@ -1315,7 +1324,6 @@ class runDAQ:
         self.cluster_filename = args.writefile if args.writefile != '' else None
         self.fname_badpixels = args.badpixels
         self.acq_time = args.acq_time
-        self.acq_count = args.acq_count
         self.n_overlay = args.overlay
         self.circularity_cut = args.circularity_cut
         self.flatness_cut = args.flatness_cut
@@ -1340,7 +1348,7 @@ class runDAQ:
             mpixControl.clusters_to_file = True
             mpixControl.cluster_filename = os.path.basename(self.cluster_filename)
         mpixControl.daqSettings['acq_time'] = self.acq_time
-        mpixControl.daqSettings['acq_count'] = self.acq_count
+
         mpixControl.kbd_control = not args.nkbdControl  # keyboard control
 
         # - conditional import
@@ -1399,6 +1407,7 @@ class runDAQ:
             if self.verbosity > 1:
                 print(f"    Data recorded with device  {mpixControl.deviceInfo['dn']}")
 
+        self.acq_count = mpixControl.daqSettings['acq_count']
         # file to save raw frame data
         self.out_file_yml = None
         self.out_file_npy = None
