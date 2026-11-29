@@ -1,4 +1,4 @@
-"""ADVACAM pixet1.8.4 libraries for windows 64bit
+"""ADVACAM pixet1.8.6 libraries for windows 64bit
 
 Note: Windows version needs local directory in library path
 
