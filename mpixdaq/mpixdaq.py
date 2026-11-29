@@ -1104,6 +1104,11 @@ class mpixGraphs:
             colors=('yellow', 'cyan', 'r'),
         )
 
+        # keep animated plotting active
+        keep_alive_timer = self.fig.canvas.new_timer(interval=234)
+        keep_alive_timer.add_callback(self.keep_alive)
+        keep_alive_timer.start()
+
         # show plots in interactive mode
         plt.ion()
         plt.show()
@@ -1113,6 +1118,11 @@ class mpixGraphs:
         self.i_frame_l = 0
         self.dt_active_l = 0.0
         self.t_start = time.time()
+
+    def keep_alive(self):
+        #  dummy function called by keep_live_timer
+        #     avoids blocking of animated figure observed on some systems
+        return True
 
     def upd_histograms(self, pixel_energies, c_summary):
         """update histograms"""
@@ -1252,8 +1262,7 @@ class mpixGraphs:
                 self.stat_text.set_text(f"{fps:.1f} fps    {mpixControl.tempQ.get():.1f} °C")
 
             self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
-            # the following code for re-drawing does not work with TkAgg
-            # self.fig.canvas.update()
+            # self.fig.canvas.draw_idle()
             # self.fig.canvas.flush_events()
             self.dt_last_plot = dt_active
 
