@@ -221,7 +221,7 @@ class miniPIXdaq:
 
     DAQ parameters from class mpixControl:
 
-      - ac_count: number of frames to read successively
+      - ac_count: number of frames to read successively in call-back mode
       - ac_time: acquisition (=exposure) time per frame
 
     Queue for communication and synchronization
@@ -370,15 +370,26 @@ class miniPIXdaq:
         return pointer to data in buffer via Queue
         """
 
-        # register call-back function
-        #      version-dependent code needed due to Advacam breaking the interface
-        try:
+        # use call-back mode only for short acquisition times
+        clb_mode = True if self.ac_time < 0.5123 else False
+        if self.ac_time < 0.5123:
+            clb_mode = True
+            # register call-back function
             self.dev.registerEvent(self.pixet.EventName.ACQ_FINISHED, self.clb_acq_done)
+        else:
+            clb_mode = False
+            self.ac_count = 1  # for long acquistion times, read only one event a a time
+        print(" ** daq in call-back mode", clb_mode)
+
+        # start readout-loop
+        try:
             while not mpixControl.endEvent.is_set():  # keep running while active
-                if mpixControl.tempQ.empty():
+                if mpixControl.tempQ.empty():  # update chip temperature
                     mpixControl.tempQ.put(self.dev.params.getValue("Temperature"))
                 if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
                     rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time)
+                    if ~clb_mode:
+                        self.clb_acq_done(self.ac_count)
             else:  # wait a bit if in paused mode
                 time.sleep(0.1)
         except pypixet.PixetError as e:
