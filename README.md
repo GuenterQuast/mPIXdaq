@@ -178,7 +178,7 @@ online analysis and and data archival to disk are shown by typing
 
 ```
 > run_mPIXdaq.py -h
-usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-c ACQ_COUNT] [-f FILE] [-w WRITEFILE] [-t TIME]
+usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-f FILE] [-w WRITEFILE] [-t TIME]
                       [--circularity_cut CIRCULARITY_CUT] [--flatness_cut FLATNESS_CUT] [-p PRESCALE] [-r READFILE] [-b BADPIXELS]
                       [--no-kbdControl]
 
@@ -192,8 +192,6 @@ options:
                         number of frames to overlay in graph (4)
   -a ACQ_TIME, --acq_time ACQ_TIME
                         acquisition time/frame in seconds (0.5)
-  -c ACQ_COUNT, --acq_count ACQ_COUNT
-                        frame count for readout via callback (20)
   -f FILE, --file FILE  file to store frame data
   -w WRITEFILE, --writefile WRITEFILE
                         file to write cluster data
@@ -303,11 +301,16 @@ with radiation protection regulations.
 Read-out of the miniPIX is fastest in callback mode, when the driver 
 is initialized to call a function for data retrieval whenever a new 
 frame is ready to be transferred. Thus only one initialization step is 
-necessary to receive *acq_count* frames. The exposure time of each frame 
-is given by the value of *acq_time*. To achieve maximum read-out speed 
-for such high-rate scenarios, start data-acquisition with the command: 
+necessary to receive many successive frames. The exposure time of of
+them is given by the value of *acq_time*. This readout mode is
+automatically selected for exposure times less than 0.5 s. 
 
-> `run_mPIXdaq -a 0.025 -c50 -p10 -o1`
+
+To achieve maximum read-out speed in high-rate scenarios, real-time  
+analysis can be pre-scaled woth the `-p` option, i.e. start data-acquisition 
+with the command: 
+
+> `run_mPIXdaq -a 0.025 -p10 -o1`
 
 With these settings, only one tenth of the frames is analyzed and displayed;
 the recorded frame rate is 20 Hz, while the read-out dead-time indeed turns 
@@ -331,7 +334,9 @@ the *--badpixel* option.
 The default data acquisition is based on the function *doSimpleAcquisition()* 
 from  the *Advacam* *Python* API in callback mode, where *acq_counts* frames 
 with an adjustable accumulation time *acq_time* are read from the miniPIX 
-device successively.  
+device successively.  For exposure times larger than 0.5s single frames 
+of approximately 0.5s are read out and summed to form a single frame
+(using the function *doSimpleIntegralAcquisition()*).
 
 The chosen readout mode is "ToT" ("time over threshold", *PX_TPXMODE_TOT*).
 This quantity shows good proportionality to the deposited energy at high 
