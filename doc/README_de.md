@@ -1,7 +1,7 @@
 ---
 title: Aufzeichnung, Analyse und Visualisierung von Daten 
        des Silizium-Pixeldetektors Advacam miniPIX (EDU)  
-author: Günter Quast, Aug. 2025, zuletzt aktualisiert Juni 2026
+author: Günter Quast, Aug. 2025, zuletzt aktualisiert November 2026
 ...
 
 <head>
@@ -178,7 +178,7 @@ Festplatte werden angezeigt, indem Sie eingeben:
 
 ```
 > run_mPIXdaq.py -h
-usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-c ACQ_COUNT] [-f FILE] [-w WRITEFILE] [-t TIME]
+usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-f FILE] [-w WRITEFILE] [-t TIME]
                       [--circularity_cut CIRCULARITY_CUT] [--flatness_cut FLATNESS_CUT] [-p PRESCALE] [-r READFILE] [-b BADPIXELS]
                       [--no-kbdControl] [--no-guiControl]
 
@@ -192,8 +192,6 @@ options:
                         number of frames to overlay in graph (4)
   -a ACQ_TIME, --acq_time ACQ_TIME
                         acquisition time/frame in seconds (0.5)
-  -c ACQ_COUNT, --acq_count ACQ_COUNT
-                        frame count for readout via callback (20)
   -f FILE, --file FILE  file to store frame data
   -w WRITEFILE, --writefile WRITEFILE
                         file to write cluster data
@@ -314,12 +312,13 @@ ausreichend ist.
 Das Auslesen des miniPIX ist im Callback-Modus am schnellsten, wobei der 
 Treiber so initialisiert wird, dass er eine Funktion zum Datenabruf aufruft, 
 sobald ein neues Frame zur Übertragung bereit ist. Somit ist nur ein 
-Initialisierungsschritt nötig, um *acq_count* Frames zu empfangen. Die 
-Belichtungszeit jedes Frames wird durch den Wert von *acq_time* festgelegt. 
-Um für solche Hochraten-Szenarien maximale Auslesegeschwindigkeit zu 
-erreichen, starten Sie die Datenaufnahme mit dem Befehl: 
+Initialisierungsschritt nötig, um mehrere aufeinanderfolgende Frames zu 
+empfangen. Die Belichtungszeit jedes Frames wird durch den Wert von 
+*acq_time* festgelegt. Um für Hochraten-Szenarien maximale Auslesegeschwindigkeit 
+zu erreichen, kann die Echtzeit-Analyse herunterskaliert werden: starten Sie die 
+Datenaufnahme mit dem Befehl: 
 
-> `run_mPIXdaq -a 0.025 -c50 -p10 -o1`
+> `run_mPIXdaq -a 0.025 -p10 -o1`
 
 Mit diesen Einstellungen wird nur ein Zehntel der Frames analysiert und 
 angezeigt; die aufgezeichnete Framerate beträgt 20 Hz, während sich die 
@@ -345,7 +344,9 @@ Option *--badpixel* eine Bad-Pixel-Karte angegeben werden.
 Die Standard-Datenaufnahme basiert auf der Funktion *doSimpleAcquisition()* 
 der *Python*-API von *Advacam* im Callback-Modus, bei dem *acq_counts* 
 Frames mit einer einstellbaren Akkumulationszeit *acq_time* nacheinander 
-vom miniPIX-Gerät gelesen werden.  
+vom miniPIX-Gerät gelesen werden. Für lange Belichtungszeiten größer als 
+0.5s werden einzelne Frames mit je einer Belichtungszeit von ca. 0.5s  
+ausgelesen und zu einem einzigen Frame überlagert. 
 
 Der gewählte Auslesemodus ist "ToT" ("time over threshold", 
 *PX_TPXMODE_TOT*).
