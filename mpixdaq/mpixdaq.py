@@ -969,6 +969,7 @@ class mpixGraphs:
         else:
             _t = self.fig.text(0.0055, 0.960, "chip-id " + mpixControl.get_id() + '\n', c='darkblue')
             self.stat_text = self.fig.text(0.010, 0.958, "", color="lightblue")
+        self.summary_txt = self.fig.text(0.8, 0.01, "", color="lightblue")    
         _t.set_bbox(dict(facecolor='linen', alpha=0.3, edgecolor='blue'))
         # - info on file I/O
         if mpixControl.frames_to_file:
@@ -1056,7 +1057,7 @@ class mpixGraphs:
         # be1 = np.linspace(min1, max1, nbins1 + 1, endpoint=True)
         # log scale
         be1 = np.geomspace(min1, max1, nbins1 + 1, endpoint=True)
-        self.bhist1 = bhist(
+        self.pxl_hist = bhist(
             ax=self.axh1,
             data=([],),
             binedges=be1,
@@ -1075,7 +1076,7 @@ class mpixGraphs:
         max2 = 11999  # 12.5 MeV
         # be2 = np.linspace(min2, max2, nbins2 + 1, endpoint=True)
         be2 = np.geomspace(min2, max2, nbins2 + 1, endpoint=True)
-        self.bhist2 = bhist(
+        self.cl_hist = bhist(
             ax=self.axh2,
             data=([], [], []),
             binedges=be2,
@@ -1137,11 +1138,11 @@ class mpixGraphs:
         is_muon = (straightness > 0.9) & is_flat
 
         # update histogram 1 with pixel energies
-        self.bhist1.add((pixel_energies,))
+        self.pxl_hist.add((pixel_energies,))
 
         # update histogram 2 with cluster energies
         if n_clusters > 0:
-            self.bhist2.add((c_energies[~is_alpha], c_energies[is_alpha], s_energies))
+            self.cl_hist.add((c_energies[~is_alpha], c_energies[is_alpha], s_energies))
 
         # update scatter
         #    protect because of large memory need of scatter plot
@@ -1260,6 +1261,9 @@ class mpixGraphs:
                 self.i_frame_l = i_frame
                 self.dt_active_l = dt_active
                 self.stat_text.set_text(f"{fps:.1f} fps    {mpixControl.tempQ.get():.1f} °C")
+            # collect object statistics
+            n_classes, n_entries = self.cl_hist.stat()
+            self.summary_txt.set_text(f"α: {n_entries[1]},  β: {n_entries[0]},  γ: {n_entries[2]}")
 
             self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
             # self.fig.canvas.draw_idle()
