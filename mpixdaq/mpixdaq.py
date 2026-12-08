@@ -970,10 +970,10 @@ class mpixGraphs:
             _t = self.fig.text(0.0055, 0.960, "chip-id " + mpixControl.get_id() + '\n', c='darkblue')
             self.stat_text = self.fig.text(0.010, 0.958, "", color="lightblue")
         _t.set_bbox(dict(facecolor='linen', alpha=0.3, edgecolor='blue'))
-        self.summary_txt = self.fig.text(0.80, 0.01, "Σ:", color="cornsilk")
-        self.summary_txta = self.fig.text(0.82, 0.01, "", color="cyan")
-        self.summary_txtb = self.fig.text(0.88, 0.01, "", color="yellow")
-        self.summary_txtg = self.fig.text(0.94, 0.01, "", color="red")
+        self.summary_txt = self.fig.text(0.80, 0.02, "Σ:", color="cornsilk")
+        self.summary_txta = self.fig.text(0.82, 0.02, "", color="cyan")
+        self.summary_txtb = self.fig.text(0.88, 0.02, "", color="yellow")
+        self.summary_txtg = self.fig.text(0.94, 0.02, "", color="red")
         # - info on file I/O
         if mpixControl.frames_to_file:
             _t = self.fig.text(0.0055, 0.925, "writing frames: " + mpixControl.frame_filename, c='turquoise')
