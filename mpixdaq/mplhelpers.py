@@ -152,15 +152,16 @@ class bhist:
     def stat(self):
         """retrieve statistics
 
-        Returns: 
+        Returns:
             n_classes
             entries per class
         """
 
-        entries= []
+        entries = []
         for _ic in range(self.n_classes):
             entries.append(self.bheights[_ic].sum())
         return (self.n_classes, entries)
+
 
 class scatterplot:
     """two-dimensional scatter plot for animation, based on numpy.histogram2d
