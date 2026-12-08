@@ -1,6 +1,6 @@
 """Helper functions for mpixdaq
 
-- class fileDecoders to decode  various input file formats: mPIXdaq .npy and .yml and Advacam .txt and .clog
+- class fileDecoders to decode  various input file formats: mPIXdaq .npy and .yml and Advacam .txt, .pmf and .clog
 - class clusterReader() to read (and analyze) pixel clusters written with mPIXdaq
 - function plot_cluster() to plot energy map of pixel cluster
 - class shmManager for management of shared memory blocks
@@ -22,7 +22,7 @@ import sys
 
 class fileDecoders:
     """Collection of decoders for various input file formats
-    supports mPIXdaq .npy and .yml and Advacam .txt and .clog
+    supports mPIXdaq .npy and .yml and Advacam .txt, .pmf and .clog
     """
 
     @classmethod
@@ -149,7 +149,7 @@ class fileDecoders:
     # function to read frame data in advacam .txt (sparse matrix) format
     @staticmethod
     def Advacam_txt(file):
-        """Read data in Advacam .txt (sparse matrix) format and pixel frames
+        """Read frame data in Advacam .txt or .pmf (sparse matrix) format 
 
         A frame contains lines with pairs of pixel number and pixel value;
         frames are separated by a line containing a '#'
@@ -167,7 +167,10 @@ class fileDecoders:
                 _l = _l.decode()  # needed for gzip returning bytes objects
             if _l != '#\n':  # not end of frame
                 # add pixel number and value to current pixel list
-                frame.append([int(_l.split('\t')[0]), int(_l.split('\t')[1])])
+                _pxl = _l.split('\t')
+                _idpx = int(_pxl[0])
+                _e = float(_pxl[1])
+                frame.append([_idpx, int(_e)])
             else:
                 yield frame
                 frame = []
