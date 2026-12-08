@@ -149,7 +149,7 @@ class fileDecoders:
     # function to read frame data in advacam .txt (sparse matrix) format
     @staticmethod
     def Advacam_txt(file):
-        """Read frame data in Advacam .txt or .pmf (sparse matrix) format 
+        """Read frame data in Advacam .txt or .pmf (sparse matrix) format
 
         A frame contains lines with pairs of pixel number and pixel value;
         frames are separated by a line containing a '#'

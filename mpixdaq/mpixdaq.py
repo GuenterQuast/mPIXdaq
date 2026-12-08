@@ -1533,15 +1533,15 @@ class runDAQ:
     def read_frames_from_file(self):
         """Read frame data from file
 
-        supports mPIXdaq .npy and .yml formats and Advacam .txt and .clog formats,
+        supports mPIXdaq .npy and .yml formats and Advacam .txt, .pmf and .clog formats,
         either raw, zipped or gzipped
 
         - 2d frame data from .npy or
-        - (pixel energy) value pairs from .yml, .txt or .clog
+        - (pixel energy) value pairs from .yml, .txt, .pmf or .clog
 
         provides:
 
-        - frame_iterator: an iterata providing frame data
+        - frame_iterator: an iterator providing frame data
           as 2d array or list of [pixel number, value]
         - read_mode:  2d or list
         - meta-data (daq params, device info and bad pixels) if input is yaml
@@ -1550,7 +1550,7 @@ class runDAQ:
         suffix = pathlib.Path(self.read_filename).suffix
         name = pathlib.Path(self.read_filename).stem
         suffix2 = pathlib.Path(name).suffix
-        suffixes_list_mode = {'.yml', '.txt', '.clog'}
+        suffixes_list_mode = {'.yml', '.txt', '.pmf', '.clog'}
         if suffix in suffixes_list_mode or suffix2 in suffixes_list_mode:
             self.read_mode = 'list'
         elif suffix == '.npy' or suffix2 == '.npy':
@@ -1567,7 +1567,7 @@ class runDAQ:
         elif suffix == ".yml":
             self.infile = open(self.read_filename, 'r')
             meta_data, frame_iterator = fileDecoders.mPIXdaq_yml(self.infile)
-        elif suffix == ".txt":
+        elif suffix == ".txt" or suffix == ".pmf":
             self.infile = open(self.read_filename, 'r')
             frame_iterator = fileDecoders.Advacam_txt(self.infile)
         elif suffix == ".clog":
@@ -1581,7 +1581,7 @@ class runDAQ:
                 frame_iterator = iter(fdata)
             elif suffix2 == '.yml':
                 meta_data, frame_iterator = fileDecoders.mPIXdaq_yml(self.infile)
-            elif suffix2 == '.txt':
+            elif suffix2 == '.txt' or suffix2 == '.pmf':
                 frame_iterator = fileDecoders.Advacam_txt(self.infile)
             elif suffix2 == '.clog':
                 frame_iterator = fileDecoders.Advacam_clog(self.infile)
@@ -1594,7 +1594,7 @@ class runDAQ:
                 meta_data, frame_iterator = fileDecoders.mPIXdaq_yml(
                     self.infile
                 )  # assume there is only one file in archive
-            elif suffix2 == '.txt':
+            elif suffix2 == '.txt' or suffix2 == '.pmf':
                 frame_iterator = fileDecoders.Advacam_txt(self.infile)
             elif suffix2 == '.clog':
                 frame_iterator = fileDecoders.Advacam_clog(self.infile)
@@ -1619,8 +1619,15 @@ class runDAQ:
             elif shape[1] != self.npx:
                 exit(f"unexpected shape {shape} of array, expected {self.npix}x{self.npix}")
             self.acq_time = 0.0  # acquisition time unknown (not stored in npy file)
-        elif suffix == '.txt' or suffix2 == ".txt" or suffix == '.clog' or suffix2 == '.clog':
-            self.acq_time = 0.0  # acquisition time unknown (not stored in .txt or .clog file)
+        elif (
+            suffix == '.txt'
+            or suffix2 == ".txt"
+            or suffix == '.pmf'
+            or suffix2 == '.pmf'
+            or suffix == '.clog'
+            or suffix2 == '.clog'
+        ):
+            self.acq_time = 0.0  # acquisition time unknown (not stored in .txt, .pmf or .clog file)
         else:  # assume list of pixel number and energy value pairs + meta data
             self.acq_time = mpixControl.daqSettings["acq_time"]
             self.acq_count = mpixControl.daqSettings["acq_count"]
