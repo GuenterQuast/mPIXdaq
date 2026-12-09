@@ -301,19 +301,21 @@ class miniPIXdaq:
 
         # set up data acquisition mode
         #  - use call-back mode only for short acquisition times
-        clb_mode = True if self.ac_time < 0.5123 else False
+        clbk_mode = True if self.ac_time < 0.5123 else False
         if self.ac_time < 0.5123:
-            self.clb_mode = True
+            self.clbk_mode = True
             # register call-back function
+            if self.ac_time < 0.1:
+                self.ac_count = 20  # read more frames at once
+                mpixControl.daqSettings['acq_count'] = self.ac_count  # store in global space
             self.dev.registerEvent(self.pixet.EventName.ACQ_FINISHED, self.clb_acq_done)
         else:
-            self.clb_mode = False
+            self.clbk_mode = False
             # optimize number of frames to overay
-            _count = int((self.ac_time + 0.25) / 0.5)  # approx. 0.5 s per frame
-            self.ac_count = _count  # read nḿ´multiple frames (avoids blocking on RaspberryPi)
+            self.ac_count = int((self.ac_time + 0.25) / 0.5)  # approx. 0.5 s per frame
             self.ac_time /= self.ac_count  # overlay ac_count frames
             mpixControl.daqSettings['acq_count'] = self.ac_count  # store in global space
-        print(" ** daq in call-back mode", clb_mode)
+        print(" ** daq in call-back mode", clbk_mode)
 
     def get_device_info(self):
         """get and store device parameters in dictionary"""
@@ -394,7 +396,7 @@ class miniPIXdaq:
                 if mpixControl.tempQ.empty():  # update chip temperature
                     mpixControl.tempQ.put(self.dev.params.getValue("Temperature"))
                 if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
-                    if self.clb_mode:
+                    if self.clbk_mode:
                         rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time)
                     else:
                         # add multiple frames into one
@@ -1679,7 +1681,7 @@ class runDAQ:
         #    daqProc = Process(name="daq", target=self.daq)
         #    daqProc.start()
 
-        # link to fiugure
+        # link to main Figure
         self.mpixgraph_fig = self.mpixvis.fig  # keep graphics window alive
 
         # start daq loop
