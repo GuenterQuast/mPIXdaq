@@ -349,8 +349,8 @@ the energy scale is no longer linear, and in particular measurements of the
 energies of α-particles become imprecise.  
 
 The relevant libraries for device control are provided in directories
-`advacam_<arch>` for `x86_64` Linux, `arm32` and `arm64` and for 
-Macintosh arm64 and MS Windows architectures. The contents of a 
+`advacam_<arch>` for `x86_64` Linux and `arm64` and for Macintosh
+arm64 and MS Windows architectures. The contents of a 
 typical directory is: 
 
 ```
