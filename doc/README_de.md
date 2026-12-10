@@ -360,7 +360,7 @@ pro Pixel in Einheiten von keV anzugeben. Bei sehr hohen Pixelenergien über
 Messungen der Energien von α-Teilchen werden ungenau.  
 
 Die relevanten Bibliotheken zur Gerätesteuerung befinden sich in den 
-Verzeichnissen `advacam_<arch>` für `x86_64`-Linux, `arm32` und `arm64` sowie 
+Verzeichnissen `advacam_<arch>` für `x86_64`-Linux und `arm64` sowie 
 für Macintosh-arm64- und MS-Windows-Architekturen. Der Inhalt eines 
 typischen Verzeichnisses ist: 
 

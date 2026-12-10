@@ -301,19 +301,21 @@ class miniPIXdaq:
 
         # set up data acquisition mode
         #  - use call-back mode only for short acquisition times
-        clb_mode = True if self.ac_time < 0.5123 else False
+        clbk_mode = True if self.ac_time < 0.5123 else False
         if self.ac_time < 0.5123:
-            self.clb_mode = True
+            self.clbk_mode = True
             # register call-back function
+            if self.ac_time < 0.1:
+                self.ac_count = 20  # read more frames at once
+                mpixControl.daqSettings['acq_count'] = self.ac_count  # store in global space
             self.dev.registerEvent(self.pixet.EventName.ACQ_FINISHED, self.clb_acq_done)
         else:
-            self.clb_mode = False
+            self.clbk_mode = False
             # optimize number of frames to overay
-            _count = int((self.ac_time + 0.25) / 0.5)  # approx. 0.5 s per frame
-            self.ac_count = _count  # read nḿ´multiple frames (avoids blocking on RaspberryPi)
+            self.ac_count = int((self.ac_time + 0.25) / 0.5)  # approx. 0.5 s per frame
             self.ac_time /= self.ac_count  # overlay ac_count frames
             mpixControl.daqSettings['acq_count'] = self.ac_count  # store in global space
-        print(" ** daq in call-back mode", clb_mode)
+        print(" ** daq in call-back mode", clbk_mode)
 
     def get_device_info(self):
         """get and store device parameters in dictionary"""
@@ -336,7 +338,7 @@ class miniPIXdaq:
         print("miniPIX device info:")
         print(f"   {self.deviceInfo['dn']}, ID: {self.deviceInfo['id']}, Firmware: {self.deviceInfo['fw']}")
         print(
-            f"   Temp: {self.deviceInfo['temp']:.1f}, Bias: {self.deviceInfo['bias']:.1f}, frequency: {self.deviceInfo['frq']:.2f} MHz"
+            f"   Temp: {self.deviceInfo['temp']:.1f}, Bias: {self.deviceInfo['bias']:.1f}, frequena: {self.deviceInfo['frq']:.2f} MHz"
             + f"  sensor type: {self.deviceInfo['type']}"
             + f"  pitch: {self.deviceInfo['pitch']} µm"
             + f"  thickness: {self.deviceInfo['thickness']} µm"
@@ -394,7 +396,7 @@ class miniPIXdaq:
                 if mpixControl.tempQ.empty():  # update chip temperature
                     mpixControl.tempQ.put(self.dev.params.getValue("Temperature"))
                 if mpixControl.mpixActive.is_set():  # read ac_count individual frames in one burst
-                    if self.clb_mode:
+                    if self.clbk_mode:
                         rc_clb = self.dev.doSimpleAcquisition(self.ac_count, self.ac_time)
                     else:
                         # add multiple frames into one
@@ -970,6 +972,10 @@ class mpixGraphs:
             _t = self.fig.text(0.0055, 0.960, "chip-id " + mpixControl.get_id() + '\n', c='darkblue')
             self.stat_text = self.fig.text(0.010, 0.958, "", color="lightblue")
         _t.set_bbox(dict(facecolor='linen', alpha=0.3, edgecolor='blue'))
+        self.summary_txt = self.fig.text(0.80, 0.02, "Σ:", color="cornsilk")
+        self.summary_txta = self.fig.text(0.82, 0.02, "", color="cyan")
+        self.summary_txtb = self.fig.text(0.88, 0.02, "", color="yellow")
+        self.summary_txtg = self.fig.text(0.94, 0.02, "", color="red")
         # - info on file I/O
         if mpixControl.frames_to_file:
             _t = self.fig.text(0.0055, 0.925, "writing frames: " + mpixControl.frame_filename, c='turquoise')
@@ -1056,7 +1062,7 @@ class mpixGraphs:
         # be1 = np.linspace(min1, max1, nbins1 + 1, endpoint=True)
         # log scale
         be1 = np.geomspace(min1, max1, nbins1 + 1, endpoint=True)
-        self.bhist1 = bhist(
+        self.pxl_hist = bhist(
             ax=self.axh1,
             data=([],),
             binedges=be1,
@@ -1065,7 +1071,7 @@ class mpixGraphs:
             xscale="log",
             yscale="log",
             labels=None,
-            colors=('r',),
+            colors=('darkorange',),
         )
 
         # - histogram of cluster energies
@@ -1075,7 +1081,7 @@ class mpixGraphs:
         max2 = 11999  # 12.5 MeV
         # be2 = np.linspace(min2, max2, nbins2 + 1, endpoint=True)
         be2 = np.geomspace(min2, max2, nbins2 + 1, endpoint=True)
-        self.bhist2 = bhist(
+        self.cl_hist = bhist(
             ax=self.axh2,
             data=([], [], []),
             binedges=be2,
@@ -1137,11 +1143,11 @@ class mpixGraphs:
         is_muon = (straightness > 0.9) & is_flat
 
         # update histogram 1 with pixel energies
-        self.bhist1.add((pixel_energies,))
+        self.pxl_hist.add((pixel_energies,))
 
         # update histogram 2 with cluster energies
         if n_clusters > 0:
-            self.bhist2.add((c_energies[~is_alpha], c_energies[is_alpha], s_energies))
+            self.cl_hist.add((c_energies[~is_alpha], c_energies[is_alpha], s_energies))
 
         # update scatter
         #    protect because of large memory need of scatter plot
@@ -1260,6 +1266,12 @@ class mpixGraphs:
                 self.i_frame_l = i_frame
                 self.dt_active_l = dt_active
                 self.stat_text.set_text(f"{fps:.1f} fps    {mpixControl.tempQ.get():.1f} °C")
+            # collect object statistics
+            n_classes, n_entries = self.cl_hist.stat()
+            #            self.summary_txt.set_text(f"α: {n_entries[1]},  β: {n_entries[0]},  γ: {n_entries[2]}")
+            self.summary_txta.set_text(f"{n_entries[1]}")
+            self.summary_txtb.set_text(f"{n_entries[0]}")
+            self.summary_txtg.set_text(f"{n_entries[2]}")
 
             self.fig.canvas.start_event_loop(0.001)  # better than plt.pause(), which would steal the focus
             # self.fig.canvas.draw_idle()
@@ -1523,15 +1535,15 @@ class runDAQ:
     def read_frames_from_file(self):
         """Read frame data from file
 
-        supports mPIXdaq .npy and .yml formats and Advacam .txt and .clog formats,
+        supports mPIXdaq .npy and .yml formats and Advacam .txt, .pmf and .clog formats,
         either raw, zipped or gzipped
 
         - 2d frame data from .npy or
-        - (pixel energy) value pairs from .yml, .txt or .clog
+        - (pixel energy) value pairs from .yml, .txt, .pmf or .clog
 
         provides:
 
-        - frame_iterator: an iterata providing frame data
+        - frame_iterator: an iterator providing frame data
           as 2d array or list of [pixel number, value]
         - read_mode:  2d or list
         - meta-data (daq params, device info and bad pixels) if input is yaml
@@ -1540,7 +1552,7 @@ class runDAQ:
         suffix = pathlib.Path(self.read_filename).suffix
         name = pathlib.Path(self.read_filename).stem
         suffix2 = pathlib.Path(name).suffix
-        suffixes_list_mode = {'.yml', '.txt', '.clog'}
+        suffixes_list_mode = {'.yml', '.txt', '.pmf', '.clog'}
         if suffix in suffixes_list_mode or suffix2 in suffixes_list_mode:
             self.read_mode = 'list'
         elif suffix == '.npy' or suffix2 == '.npy':
@@ -1557,7 +1569,7 @@ class runDAQ:
         elif suffix == ".yml":
             self.infile = open(self.read_filename, 'r')
             meta_data, frame_iterator = fileDecoders.mPIXdaq_yml(self.infile)
-        elif suffix == ".txt":
+        elif suffix == ".txt" or suffix == ".pmf":
             self.infile = open(self.read_filename, 'r')
             frame_iterator = fileDecoders.Advacam_txt(self.infile)
         elif suffix == ".clog":
@@ -1571,7 +1583,7 @@ class runDAQ:
                 frame_iterator = iter(fdata)
             elif suffix2 == '.yml':
                 meta_data, frame_iterator = fileDecoders.mPIXdaq_yml(self.infile)
-            elif suffix2 == '.txt':
+            elif suffix2 == '.txt' or suffix2 == '.pmf':
                 frame_iterator = fileDecoders.Advacam_txt(self.infile)
             elif suffix2 == '.clog':
                 frame_iterator = fileDecoders.Advacam_clog(self.infile)
@@ -1584,7 +1596,7 @@ class runDAQ:
                 meta_data, frame_iterator = fileDecoders.mPIXdaq_yml(
                     self.infile
                 )  # assume there is only one file in archive
-            elif suffix2 == '.txt':
+            elif suffix2 == '.txt' or suffix2 == '.pmf':
                 frame_iterator = fileDecoders.Advacam_txt(self.infile)
             elif suffix2 == '.clog':
                 frame_iterator = fileDecoders.Advacam_clog(self.infile)
@@ -1609,8 +1621,15 @@ class runDAQ:
             elif shape[1] != self.npx:
                 exit(f"unexpected shape {shape} of array, expected {self.npix}x{self.npix}")
             self.acq_time = 0.0  # acquisition time unknown (not stored in npy file)
-        elif suffix == '.txt' or suffix2 == ".txt" or suffix == '.clog' or suffix2 == '.clog':
-            self.acq_time = 0.0  # acquisition time unknown (not stored in .txt or .clog file)
+        elif (
+            suffix == '.txt'
+            or suffix2 == ".txt"
+            or suffix == '.pmf'
+            or suffix2 == '.pmf'
+            or suffix == '.clog'
+            or suffix2 == '.clog'
+        ):
+            self.acq_time = 0.0  # acquisition time unknown (not stored in .txt, .pmf or .clog file)
         else:  # assume list of pixel number and energy value pairs + meta data
             self.acq_time = mpixControl.daqSettings["acq_time"]
             self.acq_count = mpixControl.daqSettings["acq_count"]
@@ -1662,7 +1681,7 @@ class runDAQ:
         #    daqProc = Process(name="daq", target=self.daq)
         #    daqProc.start()
 
-        # link to fiugure
+        # link to main Figure
         self.mpixgraph_fig = self.mpixvis.fig  # keep graphics window alive
 
         # start daq loop
