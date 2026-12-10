@@ -47,9 +47,11 @@
 ## [1.1.2] - 26-11-28
   - added Pause/Resume and End buttons to graphics window
 
-## towards 1.2.0 
+## [1.2.0] 
   - based on release 1.8.6 of ADVACAM SDK (2026-11-19)
   - removed acq_count from parameter list - purely internal now
   - work-around for daq blocking on RaspberryPi/Debian13: call-back only
     for short exposure times <0.51 s
+  - added total count of alpha, beta and gamma
+
   
