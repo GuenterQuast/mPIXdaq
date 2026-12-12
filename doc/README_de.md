@@ -85,7 +85,8 @@ ihre gesamte Energie im empfindlichen Bereich, was den Einsatz des Geräts
 als α-Spektrometer ermöglicht.  
 
 Der Hersteller stellt ein Programm zur Auslese und grafischen Darstellung
-von Pixel-Bildern für verschiedene Computerplattformen sowie ein Software-Entwicklungskit für eigene Anwendungen zur Verfügung. 
+von Pixel-Bildern für verschiedene Computerplattformen sowie ein
+Software-Entwicklungskit für eigene Anwendungen zur Verfügung. 
 
 Der hier bereitgestellte Code dient der Aufnahme und Echtzeit-Visualisierung
 von Daten eines *miniPIX*- oder *miniPIX*-*EDU*-Detektors im Frame-Modus,
