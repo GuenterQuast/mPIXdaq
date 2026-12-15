@@ -402,7 +402,10 @@ class ArgparseGUI:
 
         dest_lower = spec.dest.lower()
         if any(k in dest_lower for k in ("file", "path")) and "dir" not in dest_lower:
-            btn = ttk.Button(wrapper, text="…", width=3, command=lambda v=var: self._pick_file(v))
+            if "read" in dest_lower:
+                btn = ttk.Button(wrapper, text="…", width=3, command=lambda v=var: self._pick_file_read(v))
+            else:    
+                btn = ttk.Button(wrapper, text="…", width=3, command=lambda v=var: self._pick_file_save(v))
             btn.grid(row=0, column=1, padx=(4, 0))
         elif "dir" in dest_lower or "folder" in dest_lower:
             btn = ttk.Button(wrapper, text="…", width=3, command=lambda v=var: self._pick_dir(v))
@@ -422,8 +425,13 @@ class ArgparseGUI:
             return ", ".join(str(d) for d in default)
         return str(default)
 
-    def _pick_file(self, var: tk.StringVar):
+    def _pick_file_read(self, var: tk.StringVar):
         path = filedialog.askopenfilename()
+        if path:
+            var.set(path)
+
+    def _pick_file_save(self, var: tk.StringVar):
+        path = filedialog.asksaveasfilename()
         if path:
             var.set(path)
 
