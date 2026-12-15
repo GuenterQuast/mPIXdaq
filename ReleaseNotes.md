@@ -54,4 +54,18 @@
     for short exposure times <0.51 s
   - added total count of alpha, beta and gamma
 
-  
+## towards [1.2.1]
+  - fixed orientation angle of clusters: 0 = along x-axis, pi/2 = along y-axis, as documented;
+    angles in older files can be corrected by pi/2 - angle (subtract pi if result > pi/2)
+  - live display: single pixels are now counted and histogrammed individually, not as sum per frame
+  - live display: definition of alphas now identical to clusterReader (variance ratios without
+    square root, flatness < 0.5, maximum pixel energy > 400 keV);
+    **note** that this changes the meaning of --circularity_cut and --flatness_cut
+  - input from .clog, .txt, .pmf and .npy: exposure time per frame is taken from option -a
+    and used for time stamps; empty frames and the last frame in .clog files are no longer lost
+  - pixel energies are rounded to integer keV instead of truncated
+  - fixed writing and reading of .npy, reading of .zip and masking of bad pixels for .npy input
+  - fixed program hanging after <ctrl C> or errors of the miniPIX, and high CPU load when paused
+  - clusterReader uses the safe yaml loader
+  - Intel Macs: clear message instead of loading Linux libraries
+  - added missing dependency pandas and tests (run with: python -m pytest)

@@ -135,7 +135,7 @@ Um zu beginnen, folgen Sie den nachstehenden Schritten:
 
  - Richten Sie auf Linux-Systemen die USB-Schnittstelle Ihres Computers so 
    ein, dass sie den miniPIX-Detektor erkennt:  
-   ``sudo install_driver_rules.sh`` (nur einmal auszuführen),
+   ``sudo ./install_driver_rules.sh`` (nur einmal auszuführen),
    und schließen Sie dann den *miniPIX* an Ihren Computer an.  
 
 Das Paket kann auch in Ihrer virtuellen Python-Umgebung installiert werden:
@@ -200,7 +200,7 @@ options:
   --circularity_cut CIRCULARITY_CUT
                         cut on circularity for alpha detection (0.5)
   --flatness_cut FLATNESS_CUT
-                        cut on flatness for alpha detection (0.6)
+                        cut on flatness for alpha detection (0.5)
   -p PRESCALE, --prescale PRESCALE
                         prescaling factor for frame analysis
   -r READFILE, --readfile READFILE
@@ -338,6 +338,10 @@ die Option *--readfile* eingelesen werden, wodurch Sie dann die Clusteranalyse
 *mPIXdaq* implementiert sind. 
 Falls Ihr miniPIX-Gerät unter rauschenden Pixeln leidet, kann mit der 
 Option *--badpixel* eine Bad-Pixel-Karte angegeben werden.
+Beachten Sie, dass die Belichtungszeit nicht aus *.clog*-, *.txt*-, *.pmf*- 
+und *.npy*-Dateien übernommen wird; geben Sie sie mit der Option `-a` an, z. B. 
+`run_mPIXdaq.py -r daten.clog -a 0.025 -w clusters.yml`, damit Zeitstempel 
+und Raten stimmen.
 
 
 ## Implementierungsdetails
@@ -463,7 +467,7 @@ Frame- oder Clusterdaten werden als Listen von Paaren aus Pixelindizes
 und Pixelenergien für alle Pixel mit Energie ungleich null unter den 
 Schlüsseln *frame_data:* bzw. *cluster_data:* gespeichert. Diese Dateien 
 können mit folgendem Python-Code in ein *Python*-Dictionary geladen werden:   
-  >  `yaml_dict = yaml.load(open('<filename>', 'r'), Loader=yaml.CLoader)`  
+  >  `yaml_dict = yaml.load(open('<filename>', 'r'), Loader=yaml.CSafeLoader)`  
 
 und Frame- oder Clusterdaten wie folgt in eine *Python*-Liste entpackt werden:  
   >   `list_of_framedata = yaml_dict["frame_data"]`  bzw.  

@@ -55,6 +55,7 @@ import zipfile
 # special package requirements
 import numpy as np
 from multiprocessing import Queue, Event, Process
+from queue import Empty
 from threading import Thread
 from scipy import ndimage
 
@@ -82,14 +83,15 @@ def import_pixet():
     arch = platform.architecture()  # architecture and  linker format
     syst = platform.system()  # system (Linux x84 or arm, or Windows or Darwin)
     advacam_libs = None
-    if mach == 'x86_64':
+    if syst == "Darwin":  # check first, as Intel Macs also report 'x86_64'
+        if mach == "arm64":  # provided libraries only support Apple silicon
+            advacam_libs = ".advacam_mac"
+    elif mach == 'x86_64':
         advacam_libs = ".advacam_x86_64"
     elif mach == 'aarch64' and arch[0] == "32bit":
         exit("!!! 32bit arm no more supported")
     elif mach == 'aarch64' and arch[0] == "64bit":
         advacam_libs = ".advacam_arm64"
-    elif syst == "Darwin":
-        advacam_libs = ".advacam_mac"
     elif "Windows" in arch[1]:
         if (arch[0] == '64bit') and ('3.12' in sys.version.split()[0]):
             advacam_libs = ".advacam_win64"
@@ -106,8 +108,7 @@ def import_pixet():
 # function for conditional import from npy_append_array
 def import_npy_append_array():
     global NpyAppendArray
-    # NpyAppendArray = importlib.import_module("npy_append_array").NpyAppendArray
-    NpyAppendArray = importlib.import_module("npy_append_array.NpyAppendArray")
+    NpyAppendArray = importlib.import_module("npy_append_array").NpyAppendArray
 
 
 #
@@ -402,16 +403,19 @@ class miniPIXdaq:
                         # add multiple frames into one
                         rc = self.dev.doSimpleIntegralAcquisition(self.ac_count, self.ac_time, "")
                         self.clb_acq_done(1)
-            else:  # wait a bit if in paused mode
-                time.sleep(0.1)
-        except pypixet.PixetError as e:
-            exit(f"!!! miniPIX error setting up callback:", e)
+                else:  # wait a bit if in paused mode
+                    time.sleep(0.1)
+        except Exception as e:
+            # running in a background thread: signal end of run to main process
+            print(f"\n!!! miniPIX error during data acquisition: {e}")
+            mpixControl.runActive.clear()
 
         print("miniPIXdaq: endEvent seen")
         mpixControl.close_sharedMem()
 
     def __del__(self):
-        pypixet.exit()
+        if 'pypixet' in globals():  # only if library was successfully loaded
+            pypixet.exit()
 
 
 # - class and functions for data analysis  - - - - - - - - - -
@@ -569,7 +573,8 @@ class frameAnalyzer:
             _idmx = 0 if _evals[0] > _evals[1] else 1
             var_mx, var_mn = _evals[_idmx], _evals[1 - _idmx]
             # orientation of cluster
-            angle = np.arctan2(_evecs[_idmx, 0], _evecs[_idmx, 1])
+            #   (eigenvectors are the columns of _evecs, i.e. (x, y) = _evecs[:, _idmx])
+            angle = np.arctan2(_evecs[1, _idmx], _evecs[0, _idmx])
             if angle > np.pi / 2.0:
                 angle -= np.pi
             elif angle < -np.pi / 2.0:
@@ -733,10 +738,12 @@ class frameAnalyzer:
           - straightness: max of width and height of bounding box divided by number of pixels
           - cluster_energies: energy per cluster
           - single_energies: energies in single pixels
+          - e_max: maximum pixel energy per cluster
         """
 
         id_npix = 1
         id_e = 2
+        id_emx = 3
         id_bb = 4
         id_var = 5
         id_varE = 8
@@ -754,7 +761,8 @@ class frameAnalyzer:
         circularity = np.zeros(n_multipix, dtype=np.float32)
         flatness = np.zeros(n_multipix, dtype=np.float32)
         straightness = np.zeros(n_multipix, dtype=np.float32)
-        single_energies = np.zeros(max(1, n_singlepix), dtype=np.int32)
+        e_max = np.zeros(n_multipix, dtype=np.float32)
+        single_energies = np.zeros(n_singlepix, dtype=np.float32)
         # collect summary info
         _idx_mlt = 0
         _idx_sngl = 0
@@ -763,8 +771,11 @@ class frameAnalyzer:
             if _npx > 1:  # clusters with more than one pixel
                 n_cpixels[_idx_mlt] = _npx
                 cluster_energies[_idx_mlt] = c[id_e]
-                circularity[_idx_mlt] = np.sqrt(c[id_var][1] / c[id_var][0])
-                flatness[_idx_mlt] = np.sqrt(c[id_varE][0] / c[id_var][0])
+                # same definitions as in mpixhelpers.clusterReader (ratios of variances)
+                _var_mx = max(c[id_var][0], 0.001)
+                circularity[_idx_mlt] = c[id_var][1] / _var_mx
+                flatness[_idx_mlt] = c[id_varE][0] / _var_mx
+                e_max[_idx_mlt] = c[id_emx]
                 straightness[_idx_mlt] = np.maximum(c[id_bb][2], c[id_bb][3]) / _npx
                 _idx_mlt += 1
             else:
@@ -774,7 +785,7 @@ class frameAnalyzer:
         # finally, add summary of single-pixel-clusters
         n_cpixels[n_multipix] = n_singlepix
         cluster_energies[n_multipix] = single_energies.sum()
-        return n_multipix, n_cpixels, circularity, flatness, straightness, cluster_energies, single_energies
+        return n_multipix, n_cpixels, circularity, flatness, straightness, cluster_energies, single_energies, e_max
 
     def __call__(self, f):
         """Analyze frame data
@@ -886,7 +897,7 @@ class mpixGraphs:
             if not mpixControl.from_file:
                 self.stat_text.set_text('')
 
-    def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, prescale=1):
+    def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, prescale=1, emx=400):
         """initialize figure with pixel image, rate history and two histograms and a scatter plot
 
         Args:
@@ -897,6 +908,7 @@ class mpixGraphs:
            - flat: flatness of energy distribution of pixels in clusters (0. - 1.)
            - acq_time: accumulation time per read-out frame
            - prescale: prescale factor for frame analysis
+           - emx: minimum value of maximum pixel energy for alpha candidates (keV)
         """
 
         # sensor properties
@@ -910,6 +922,7 @@ class mpixGraphs:
         self.n_overlay = nover
         self.circularity_cut = circ
         self.flatness_cut = flat
+        self.emx_cut = emx
         self.unit = unit
         self.acq_time = acq_time
         self.prescale = prescale
@@ -939,6 +952,7 @@ class mpixGraphs:
         self.cluster_energies = np.array([])
         self.single_energies = np.array([])
         self.n_singles_per_frame = np.array([])
+        self.e_max = np.array([])
 
         # - prepare a figure with subplots
         self.fig = plt.figure('PIX data', figsize=(12.0, 8.5), facecolor="#1f1f1f")
@@ -1134,20 +1148,20 @@ class mpixGraphs:
         """update histograms"""
 
         # unpack input
-        n_clusters, n_cpixels, circularity, flatness, straightness, c_energies, n_singles, s_energies = c_summary
+        n_clusters, n_cpixels, circularity, flatness, straightness, c_energies, n_singles, s_energies, e_max = c_summary
 
         # boolean indices for linear and circular, spiky objects
-        is_round = circularity > self.circularity_cut
+        #   (same selection of alphas as in mpixhelpers.clusterReader)
+        is_round = circularity >= self.circularity_cut
         is_flat = flatness > self.flatness_cut
-        is_alpha = is_round & ~is_flat
+        is_alpha = is_round & ~is_flat & (e_max > self.emx_cut)
         is_muon = (straightness > 0.9) & is_flat
 
         # update histogram 1 with pixel energies
         self.pxl_hist.add((pixel_energies,))
 
         # update histogram 2 with cluster energies
-        if n_clusters > 0:
-            self.cl_hist.add((c_energies[~is_alpha], c_energies[is_alpha], s_energies))
+        self.cl_hist.add((c_energies[~is_alpha], c_energies[is_alpha], s_energies))
 
         # update scatter
         #    protect because of large memory need of scatter plot
@@ -1160,7 +1174,7 @@ class mpixGraphs:
         ylin = n_cpixels[~is_alpha]
         xcir = c_energies[is_alpha]
         ycir = n_cpixels[is_alpha]
-        self.scpl.add([(xlin, ylin), (xcir, ycir), (n_singles, s_energies)])
+        self.scpl.add([(xlin, ylin), (xcir, ycir), (s_energies, np.ones(len(s_energies)))])
 
     def __call__(self, frame2d, i_frame, c_summary, dt_active, dt_alive):
         """update cumulative pixel image and rate, analyze data
@@ -1175,9 +1189,10 @@ class mpixGraphs:
         self.cimage += frame2d
         # accumulate information on cluster properties
         if c_summary is not None:
-            n_clusters, n_cpixels, circularity, flatness, straightness, cluster_energies, single_energies = c_summary
+            n_clusters, n_cpixels, circularity, flatness, straightness, cluster_energies, single_energies, e_max = (
+                c_summary
+            )
             n_single = n_cpixels[n_clusters]
-            E_single = cluster_energies[n_clusters]
             n_objects = n_clusters + n_single
             self.n_clusters += n_clusters
             self.n_cpixels = np.concatenate((self.n_cpixels, n_cpixels[:n_clusters]))
@@ -1186,7 +1201,9 @@ class mpixGraphs:
             self.straightness = np.concatenate((self.straightness, straightness))
             self.cluster_energies = np.concatenate((self.cluster_energies, cluster_energies[:n_clusters]))
             self.n_singles_per_frame = np.concatenate((self.n_singles_per_frame, [n_single]))
-            self.single_energies = np.concatenate((self.single_energies, [E_single]))
+            # energies of all individual single pixels
+            self.single_energies = np.concatenate((self.single_energies, single_energies))
+            self.e_max = np.concatenate((self.e_max, e_max))
         else:
             n_objects = 0
             n_clusters = 0
@@ -1224,6 +1241,7 @@ class mpixGraphs:
                 self.cluster_energies,
                 self.n_singles_per_frame,
                 self.single_energies,
+                self.e_max,
             )
 
             pixel_energies = self.cimage[self.cimage > 0]
@@ -1244,6 +1262,7 @@ class mpixGraphs:
             self.cluster_energies = np.array([])
             self.n_singles_per_frame = np.array([])
             self.single_energies = np.array([])
+            self.e_max = np.array([])
 
         # update, redraw and show all subplots in figure
         if dt_active - self.dt_last_plot > 0.08:  # limit number of graphics updates
@@ -1306,7 +1325,7 @@ class runDAQ:
         parser.add_argument(
             '--circularity_cut', type=float, default=0.5, help='cut on circularity for alpha detection (0.5)'
         )
-        parser.add_argument('--flatness_cut', type=float, default=0.6, help='cut on flatness for alpha detection (0.6)')
+        parser.add_argument('--flatness_cut', type=float, default=0.5, help='cut on flatness for alpha detection (0.5)')
         parser.add_argument('-p', '--prescale', type=int, default=1, help='prescaling factor for frame analysis')
         parser.add_argument('-r', '--readfile', type=str, default='', help='file to read frame data')
         parser.add_argument('-b', '--badpixels', type=str, default='', help='file with bad pixels to mask')
@@ -1589,9 +1608,11 @@ class runDAQ:
                 frame_iterator = fileDecoders.Advacam_clog(self.infile)
         elif suffix == ".zip":
             zf = zipfile.ZipFile(self.read_filename, 'r')
-            fnam = zf.namelist()[0]
-            # _file =) zf.read(fnam)
-            self.infile = open(fnam, 'r')
+            # take first file with matching extension
+            fnames = [_n for _n in zf.namelist() if _n.endswith(suffix2) and not _n.startswith('__MACOSX')]
+            if not fnames:
+                exit(f" Exit - no {suffix2} file found in archive {self.read_filename}")
+            self.infile = zf.open(fnames[0])
             if suffix2 == '.yml':
                 meta_data, frame_iterator = fileDecoders.mPIXdaq_yml(
                     self.infile
@@ -1616,21 +1637,15 @@ class runDAQ:
         self.npx = mpixControl.deviceInfo["width"]
         if self.read_mode == '2d':
             shape = fdata.shape
-            if len(shape) < 3 or shape[1] != self.npx:
-                exit(f"unexpected shape {shape} of array, expected {self.npix}x{self.npix}")
-            elif shape[1] != self.npx:
-                exit(f"unexpected shape {shape} of array, expected {self.npix}x{self.npix}")
-            self.acq_time = 0.0  # acquisition time unknown (not stored in npy file)
-        elif (
-            suffix == '.txt'
-            or suffix2 == ".txt"
-            or suffix == '.pmf'
-            or suffix2 == '.pmf'
-            or suffix == '.clog'
-            or suffix2 == '.clog'
-        ):
-            self.acq_time = 0.0  # acquisition time unknown (not stored in .txt, .pmf or .clog file)
-        else:  # assume list of pixel number and energy value pairs + meta data
+            if len(shape) != 3 or shape[1] != self.npx or shape[2] != self.npx:
+                exit(f"unexpected shape {shape} of array, expected (n_frames, {self.npx}, {self.npx})")
+        if meta_data is None:
+            # acquisition time not available from .npy, .txt, .pmf or .clog files: use value of option -a
+            #   (a value > 0. is needed to assign different time stamps to frames)
+            if self.acq_time <= 0.0:
+                exit(" Exit - acquisition time (option -a) must be larger than zero")
+            print(f"*==* no acquisition time in input file - assuming {self.acq_time} s per frame (set with option -a)")
+        else:  # list of pixel number and energy value pairs + meta data
             self.acq_time = mpixControl.daqSettings["acq_time"]
             self.acq_count = mpixControl.daqSettings["acq_count"]
         self.unit = "(keV)"
@@ -1710,14 +1725,18 @@ class runDAQ:
                     if mpixControl.kbd_control:
                         print("  Paused - 'R' to resume     ", end="\r", flush=True)
                     self.mpixgraph_fig.canvas.start_event_loop(0.01)  # keep graphics window alive
-                    time.sleep(0.1)
+                    plt.pause(0.1)
                     continue
 
                 # get next frame
                 if self.read_filename is None:
-                    _idx = self.daq.dataQ.get()
+                    try:
+                        _idx = self.daq.dataQ.get(timeout=0.2)
+                    except Empty:  # no data yet, keep graphics alive and check for end of run
+                        self.mpixgraph_fig.canvas.start_event_loop(0.001)
+                        continue
                     timestamp = time.time() - self.t_start
-                    frame[:] = self.fBuffer[_idx]
+                    frame[:] = np.rint(self.fBuffer[_idx])  # round to integer keV
                     frame2d = frame.reshape(self.npx, self.npx)
                     self.dt_alive += self.acq_time
                     i_frame += 1
@@ -1733,8 +1752,8 @@ class runDAQ:
                         frame2d = frame.reshape(self.npx, self.npx)
                     else:
                         # 2d-frames as input
-                        frame2d = next(self.frame_iterator)
-                        frame = np.int32(frame2d.reshape(self.npx * self.npx))
+                        frame[:] = np.rint(next(self.frame_iterator)).reshape(self.npx * self.npx)
+                        frame2d = frame.reshape(self.npx, self.npx)  # view of same data
                     if self.prescale_analysis == 1:
                         if self.acq_time > 0.0:  # wait between frames for better impression in play-back mode
                             time.sleep(max(0.0, self.acq_time - 0.2))
@@ -1799,7 +1818,8 @@ class runDAQ:
                         print("\033[36m\n" + 20 * ' ' + f"end after {self.dt_active:.1f} s, type <ret> ")
 
         except KeyboardInterrupt:
-            print("\n keyboard interrupt ")
+            mpixControl.runActive.clear()  # also ends thread for keyboard input
+            print("\n keyboard interrupt, type <ret> " if mpixControl.kbd_control else "\n keyboard interrupt ")
         except StopIteration:
             mpixControl.runActive.clear()
             print("\033[36m\n" + 25 * ' ' + "'end-of-file reached, type <ret> ", end='')
@@ -1815,7 +1835,8 @@ class runDAQ:
                 while not self.daq.dataQ.empty():
                     _ = self.daq.dataQ.get()
             else:  #  reading from file, close it
-                self.infile.close()
+                if self.infile is not None:  # (None for memory-mapped .npy)
+                    self.infile.close()
 
             # write ond-of-run record and close all output files
             eor_dict = dict(
@@ -1862,6 +1883,10 @@ class runDAQ:
                 pypixet.exit()
                 if daqProc is not None and daqProc.is_alive():
                     daqProc.terminate()
+
+                # release link to shared frame buffer (array must be released first)
+                self.fBuffer = None
+                mpixControl._shm.close()
 
             # finally, release access and unlink shared memory
             mpixControl.close_sharedMem()

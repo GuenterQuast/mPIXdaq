@@ -17,6 +17,7 @@ dependencies = [
     "matplotlib",
     "NumPy",
     "npy_append_array",
+    "pandas",
     "pyqt5",
     "pyyaml",
     "Scipy",
@@ -38,7 +39,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13"
     ]
 
-requires-python = ">=3.7"
+requires-python = ">=3.8"
 
 [tool.setuptools.packages.find]
 include = ["mpixdaq*"]

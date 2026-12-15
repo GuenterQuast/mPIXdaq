@@ -8,8 +8,8 @@
 
 major = 1
 minor = 2
-revision = 0
-suffix = ""  # for suffixes such as 'rc' or 'beta' or 'alpha'
+revision = 1
+suffix = "b"  # for suffixes such as 'rc' or 'beta' or 'alpha'
 
 
 def _get_version_tuple():

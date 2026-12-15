@@ -404,7 +404,7 @@ class ArgparseGUI:
         if any(k in dest_lower for k in ("file", "path")) and "dir" not in dest_lower:
             if "read" in dest_lower:
                 btn = ttk.Button(wrapper, text="…", width=3, command=lambda v=var: self._pick_file_read(v))
-            else:    
+            else:
                 btn = ttk.Button(wrapper, text="…", width=3, command=lambda v=var: self._pick_file_save(v))
             btn.grid(row=0, column=1, padx=(4, 0))
         elif "dir" in dest_lower or "folder" in dest_lower:
