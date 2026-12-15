@@ -67,7 +67,10 @@ from .mplhelpers import bhist, scatterplot
 from .mpixhelpers import fileDecoders, shmManager
 
 
+# set dark style
 plt.style.use("dark_background")
+# avoid grapics to jump to foreground on each update
+plt.rcParams["figure.raise_window"] = False
 from matplotlib.colors import LogNorm
 
 
