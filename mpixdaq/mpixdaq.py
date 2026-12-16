@@ -900,7 +900,7 @@ class mpixGraphs:
             if not mpixControl.from_file:
                 self.stat_text.set_text('')
 
-    def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, acq_time=1.0, prescale=1, emx=400):
+    def __init__(self, nover=10, unit='keV', circ=0.5, flat=0.5, emx=250, acq_time=1.0, prescale=1):
         """initialize figure with pixel image, rate history and two histograms and a scatter plot
 
         Args:
@@ -909,9 +909,9 @@ class mpixGraphs:
            - unit: unit of energy measurement ("keV" or "µs ToT")
            - circ: circularity of "round" clusters (0. - 1.)
            - flat: flatness of energy distribution of pixels in clusters (0. - 1.)
+           - emx: minimum value of maximum pixel energy for alpha candidates (keV)
            - acq_time: accumulation time per read-out frame
            - prescale: prescale factor for frame analysis
-           - emx: minimum value of maximum pixel energy for alpha candidates (keV)
         """
 
         # sensor properties
@@ -1329,6 +1329,7 @@ class runDAQ:
             '--circularity_cut', type=float, default=0.5, help='cut on circularity for alpha detection (0.5)'
         )
         parser.add_argument('--flatness_cut', type=float, default=0.5, help='cut on flatness for alpha detection (0.5)')
+        parser.add_argument('--emx_cut', type=float, default=250, help='cut on maximum pixel energy (keV)')
         parser.add_argument('-p', '--prescale', type=int, default=1, help='prescaling factor for frame analysis')
         parser.add_argument('-r', '--readfile', type=str, default='', help='file to read frame data')
         parser.add_argument('-b', '--badpixels', type=str, default='', help='file with bad pixels to mask')
@@ -1370,6 +1371,7 @@ class runDAQ:
         self.n_overlay = args.overlay
         self.circularity_cut = args.circularity_cut
         self.flatness_cut = args.flatness_cut
+        self.emx_cut = args.emx_cut
         self.run_time = args.time
         self.prescale_analysis = args.prescale
         self.write_mode = "list"  # write pixel list, alternative "2d"
@@ -1550,6 +1552,7 @@ class runDAQ:
             unit=self.unit,
             circ=self.circularity_cut,
             flat=self.flatness_cut,
+            emx = self.emx_cut,
             acq_time=self.acq_time,
             prescale=self.prescale_analysis,
         )

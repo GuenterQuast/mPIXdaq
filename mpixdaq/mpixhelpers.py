@@ -305,7 +305,7 @@ class clusterReader:
             '-f', '--flatness_cut', type=float, default=0.5, help='cut on flatness for alpha detection (0.5)'
         )
         parser.add_argument('--emean_cut', type=float, default=200, help='cut on mean pixel energy (keV)')
-        parser.add_argument('-m', '--emx_cut', type=float, default=400, help='cut on maximum pixel energy (keV)')
+        parser.add_argument('-m', '--emx_cut', type=float, default=250, help='cut on maximum pixel energy (keV)')
         parser.add_argument(
             '-n', '--no-saturation', dest='no_saturation', action='store_true', help='neglect ɑ with saturated pixels'
         )
