@@ -67,3 +67,5 @@
   - Intel Macs: clear message instead of loading Linux libraries
   - added missing dependency pandas and tests (run with: python -m pytest)
   - paused mode now keeps graphis window active, also if not in foreground
+  - unique color codes for aplpha (red), beta (blue) and gamma (yellow)
+  

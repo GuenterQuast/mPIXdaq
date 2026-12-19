@@ -556,16 +556,20 @@ class clusterReader:
             """helper to produce stacked histograms for alpha, beta and gamma candidates"""
             _vals = (self.df[self.sel_alpha][key], self.df[self.sel_beta][key], self.df[self.sel_gamma][key])
             _labels = ('ɑ', 'β', 'γ')
-            _colors = ('r', 'b', 'y')
+            _colors = ('red', 'deepskyblue', 'gold')
             return plt.hist(_vals, label=_labels, bins=_bins, color=_colors, alpha=0.75, rwidth=0.75, stacked=True)
 
         # *==* histogram energy distributions
         _key = "energy"
-        mx = min(max(self.df[self.sel_alpha][_key]), 4990)
+        try:
+            mx = min(max(self.df[self.sel_alpha][_key]), 4990)
+        except Exception:
+            mx = 1500
         f = 10 ** int(np.log10(mx / 5))
         _bins = np.linspace(0, mx, int(mx / f) + 1)
         _rc_hist = stacked_hists(_key, _bins)
-        plt.hist(self.df[self.is_clean_alpha][_key], _bins, color='red', alpha=0.5)
+        # show clean alphas
+        plt.hist(self.df[self.is_clean_alpha][_key], _bins, color='darkred', rwidth=0.75, alpha=0.3)
         plt.xlabel("Cluster energy (keV)")
         plt.ylabel(f"Counts / {f} keV")
         _tl = self.T_alive

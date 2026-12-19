@@ -957,6 +957,11 @@ class mpixGraphs:
         self.n_singles_per_frame = np.array([])
         self.e_max = np.array([])
 
+        # define colours:
+        col_a = "red"
+        col_b = "deepskyblue"
+        col_g = "gold"
+
         # - prepare a figure with subplots
         self.fig = plt.figure('PIX data', figsize=(12.0, 8.5), facecolor="#1f1f1f")
         self.fig.suptitle("miniPiX Data Acquisition and Analysis", size="xx-large", color="cornsilk")
@@ -990,9 +995,9 @@ class mpixGraphs:
             self.stat_text = self.fig.text(0.010, 0.958, "", color="lightblue")
         _t.set_bbox(dict(facecolor='linen', alpha=0.3, edgecolor='blue'))
         self.summary_txt = self.fig.text(0.80, 0.02, "Σ:", color="cornsilk")
-        self.summary_txta = self.fig.text(0.82, 0.02, "", color="cyan")
-        self.summary_txtb = self.fig.text(0.88, 0.02, "", color="yellow")
-        self.summary_txtg = self.fig.text(0.94, 0.02, "", color="red")
+        self.summary_txta = self.fig.text(0.82, 0.02, "", color=col_a)
+        self.summary_txtb = self.fig.text(0.88, 0.02, "", color=col_b)
+        self.summary_txtg = self.fig.text(0.94, 0.02, "", color=col_g)
         # - info on file I/O
         if mpixControl.frames_to_file:
             _t = self.fig.text(0.0055, 0.925, "writing frames: " + mpixControl.frame_filename, c='turquoise')
@@ -1107,7 +1112,7 @@ class mpixGraphs:
             xscale="log",
             yscale="log",
             labels=("linear (β)", "circular (α)", "singles"),
-            colors=('yellow', 'cyan', 'red'),
+            colors=(col_b, col_a, col_g),
         )
 
         # - scatter plot: cluster energies & sizes
@@ -1123,8 +1128,8 @@ class mpixGraphs:
             binedges=(bex, bey),
             xlabel="cluster energies (keV)",
             ylabel="pixels per cluster",
-            labels=("linear (β)", "circular (α)", "single pixels"),
-            colors=('yellow', 'cyan', 'r'),
+            labels=("linear (β)", "circular (α)", "singles"),
+            colors=(col_b, col_a, col_g),
         )
 
         # keep animated plotting active
@@ -1552,7 +1557,7 @@ class runDAQ:
             unit=self.unit,
             circ=self.circularity_cut,
             flat=self.flatness_cut,
-            emx = self.emx_cut,
+            emx=self.emx_cut,
             acq_time=self.acq_time,
             prescale=self.prescale_analysis,
         )
