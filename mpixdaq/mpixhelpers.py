@@ -278,7 +278,7 @@ class clusterReader:
         self.set_cuts()  # set default cut values
 
     def set_cuts(
-        self, small_cut=4, circularity_cut=0.5, flatness_cut=0.5, emean_cut=200, emx_cut=400, no_saturation=False
+        self, small_cut=4, circularity_cut=0.5, flatness_cut=0.5, emean_cut=200, emx_cut=250, no_saturation=False
     ):
         """Set default cut values"""
 
