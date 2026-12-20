@@ -882,7 +882,13 @@ class mpixGraphs:
 
     def on_end_button_clicked(self, event):
         # end
+        # set paused mode and set state to "ending"
         mpixControl.cmdQ.put('E')
+        if mpixControl.mpixActive.is_set():
+            self.button_pr.label.set_text('ending')
+            self.button_pr.disconnect(self.id_button_pr)
+            if not mpixControl.from_file:
+                self.stat_text.set_text("- - ending - -")
 
     def on_pr_button_clicked(self, event):
         # pause/resume
@@ -983,7 +989,7 @@ class mpixGraphs:
         # pause/resume button
         self.ax_button_pr = self.fig.add_axes([0.88, 0.9725, 0.05, 0.025])
         self.button_pr = Button(self.ax_button_pr, 'Pause', color='0.25', hovercolor="0.5")
-        self.button_pr.on_clicked(self.on_pr_button_clicked)
+        self.id_button_pr = self.button_pr.on_clicked(self.on_pr_button_clicked)
         self.button_pr.label.set_color('wheat')
 
         # Print header
@@ -1673,6 +1679,8 @@ class runDAQ:
             while not self.daq.dataQ.empty():  # drain dataQ of remaining events
                 _ = self.daq.dataQ.get()
         self.t_pause = time.time()
+        if mpixControl.kbd_control:
+            print("  Paused - 'R' to resume     ", end="\r", flush=True)
 
     def resume(self):
         """Resume data acquisition"""
@@ -1681,6 +1689,22 @@ class runDAQ:
             return
         mpixControl.mpixActive.set()
         self.dt_paused += time.time() - self.t_pause
+
+    def end(self):
+        """end data acquisition trough pause"""
+
+        if mpixControl.mpixActive.is_set():  # set paused mode
+            mpixControl.mpixActive.clear()
+            if not mpixControl.from_file:
+                while not self.daq.dataQ.empty():  # drain dataQ of remaining events
+                    _ = self.daq.dataQ.get()
+            self.t_pause = time.time()
+            if mpixControl.kbd_control:
+                print("  ending ...   ", end="\r", flush=True)
+        else:
+            self.dt_paused += time.time() - self.t_pause
+            # set end flag
+            mpixControl.runActive.clear()
 
     def __call__(self):
         """run daq loop"""
@@ -1725,7 +1749,7 @@ class runDAQ:
                     # decode keyboard input
                     _cmd = mpixControl.cmdQ.get()
                     if _cmd == 'E':
-                        mpixControl.runActive.clear()
+                        self.end()
                     if _cmd == 'P':  # pause daq
                         self.pause()
                     if _cmd == 'R':  # resume daq
@@ -1733,8 +1757,6 @@ class runDAQ:
 
                 # wait here if paused
                 if not mpixControl.mpixActive.is_set():
-                    if mpixControl.kbd_control:
-                        print("  Paused - 'R' to resume     ", end="\r", flush=True)
                     self.mpixgraph_fig.canvas.start_event_loop(0.01)  # keep graphics window alive
                     plt.pause(0.1)
                     continue
@@ -1883,10 +1905,6 @@ class runDAQ:
             if mpixControl.kbd_control:
                 while self.mpixControl.kbdthread.is_alive():
                     time.sleep(0.2)
-
-            # keep graphics window alive
-            if mpixControl.mplActive.is_set():
-                _a = input("*==* mPIXdaq finished - type <ret> to close graphics window -> ")
 
             # finally, close down pypixet and exit
             if not mpixControl.from_file:
