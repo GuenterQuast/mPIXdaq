@@ -54,4 +54,18 @@
     for short exposure times <0.51 s
   - added total count of alpha, beta and gamma
 
+## towards [1.2.1]
+  - fixed orientation angle of clusters: 0 = along x-axis, pi/2 = along y-axis
+  - live display: single pixels are now counted and histogrammed individually, not as sum per frame
+  - live display: definition of alphas now identical to clusterReader
+  - input from .clog, .txt, .pmf and .npy: exposure time per frame is taken from option -a
+    and used for time stamps; empty frames and the last frame in .clog files are no longer lost
+  - pixel energies are rounded to integer keV instead of truncated
+  - fixed writing and reading of .npy, reading of .zip and masking of bad pixels for .npy input
+  - fixed program hanging after <ctrl C> or errors of the miniPIX, and high CPU load when paused
+  - clusterReader uses the safe yaml loader
+  - Intel Macs: clear message instead of loading Linux libraries
+  - added missing dependency pandas and tests (run with: python -m pytest)
+  - paused mode now keeps graphis window active, also if not in foreground
+  - unique color codes for aplpha (red), beta (blue) and gamma (yellow)
   

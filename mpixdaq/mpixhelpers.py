@@ -83,7 +83,7 @@ class fileDecoders:
     def frame_from_clusters_generator(ymlfile):
         """generator returning frames from data block of yaml file with clusters"""
         in_datablk = True
-        t_stamp0 = 0
+        t_stamp0 = None  # no frame seen yet
         fdata = []
         while in_datablk:
             data_blk = ''
@@ -110,7 +110,10 @@ class fileDecoders:
                 continue
             t_stamp = cdata[0][0]
             cluster = cdata[1]
-            if t_stamp <= t_stamp0:
+            if t_stamp0 is None:  # very first frame
+                t_stamp0 = t_stamp
+                fdata = cluster
+            elif t_stamp <= t_stamp0:
                 fdata += cluster  # append new cluster
             else:
                 t_stamp0 = t_stamp
@@ -126,24 +129,25 @@ class fileDecoders:
         """
 
         width = 256
-        frame = []
+        frame = None  # no frame seen yet
         while True:
             _l = file.readline()
             if not _l:
                 break
             if isinstance(_l, bytes):
                 _l = _l.decode()  # needed for gzip returning bytes objects
-            if _l == '':  # skip empty lines between frames
-                pass
-            elif _l[0:5] == "Frame":  # new start-of-frame found
-                if frame != []:
-                    yield frame
+            if _l[0:5] == "Frame":  # new start-of-frame found
+                if frame is not None:
+                    yield frame  # also deliver empty frames, needed for correct timing
+                frame = []
+            elif _l[0] == '[':  # new cluster, list of pixels [x, y, energy]
+                if frame is None:
                     frame = []
-            elif _l[0] == '[':  # new cluster
-                _l = re.sub(r"[^0-9, -, \[, \], \.]", '', _l.replace(', ', ','))  # only leave valid chars before eval()
-                for _p in _l.split():
-                    _pxl = eval(_p)
-                    frame.append([int(_pxl[0] + _pxl[1] * width), int(_pxl[2])])
+                for _p in re.findall(r"\[([^\[\]]+)\]", _l):
+                    _pxl = [float(_v) for _v in _p.split(',')]
+                    frame.append([int(_pxl[0] + _pxl[1] * width), round(_pxl[2])])
+        if frame is not None:
+            yield frame  # deliver last frame
         file.close()
 
     # function to read frame data in advacam .txt (sparse matrix) format
@@ -165,15 +169,20 @@ class fileDecoders:
                 break
             if isinstance(_l, bytes):
                 _l = _l.decode()  # needed for gzip returning bytes objects
-            if _l != '#\n':  # not end of frame
+            _l = _l.strip()
+            if _l == '':  # skip empty lines
+                continue
+            if _l != '#':  # not end of frame
                 # add pixel number and value to current pixel list
-                _pxl = _l.split('\t')
+                _pxl = _l.split()
                 _idpx = int(_pxl[0])
                 _e = float(_pxl[1])
-                frame.append([_idpx, int(_e)])
+                frame.append([_idpx, round(_e)])
             else:
                 yield frame
                 frame = []
+        if frame:  # last frame not terminated by '#'
+            yield frame
         file.close()
 
 
@@ -269,7 +278,7 @@ class clusterReader:
         self.set_cuts()  # set default cut values
 
     def set_cuts(
-        self, small_cut=4, circularity_cut=0.5, flatness_cut=0.5, emean_cut=200, emx_cut=400, no_saturation=False
+        self, small_cut=4, circularity_cut=0.5, flatness_cut=0.5, emean_cut=200, emx_cut=250, no_saturation=False
     ):
         """Set default cut values"""
 
@@ -293,10 +302,10 @@ class clusterReader:
             '-s', '--small_cut', type=float, default=4, help='max. number of pixels for small cluster (4)'
         )
         parser.add_argument(
-            '-f', '--flatness_cut', type=float, default=0.5, help='cut on flatness for alpha detection (0.6)'
+            '-f', '--flatness_cut', type=float, default=0.5, help='cut on flatness for alpha detection (0.5)'
         )
         parser.add_argument('--emean_cut', type=float, default=200, help='cut on mean pixel energy (keV)')
-        parser.add_argument('-m', '--emx_cut', type=float, default=400, help='cut on maximum pixel energy (keV)')
+        parser.add_argument('-m', '--emx_cut', type=float, default=250, help='cut on maximum pixel energy (keV)')
         parser.add_argument(
             '-n', '--no-saturation', dest='no_saturation', action='store_true', help='neglect ɑ with saturated pixels'
         )
@@ -333,7 +342,7 @@ class clusterReader:
             self.input_dict = None
         elif '.yml' in fn:  # or from file in yaml format
             f = gzip.open(fn, 'rb') if fn.split('.')[-1] == 'gz' else open(fn, 'r')
-            self.input_dict = yaml.load(f, Loader=yaml.CLoader)
+            self.input_dict = yaml.load(f, Loader=yaml.CSafeLoader)  # safe: no code execution
             if 'cluster_data' not in self.input_dict.keys():
                 print("!!! no cluster data found in file - exiting!")
                 sys.exit(1)
@@ -341,7 +350,9 @@ class clusterReader:
             self.meta_data = self.input_dict["meta_data"]
             #  get cluster data: 1st is list of cluster properties, 2nd is list of [pixel index, energy] pairs
             cluster_data = self.input_dict['cluster_data']
-            cluster_properties = [cluster_data[i][0] for i in range(len(cluster_data))]
+            #  (entries of empty frames only contain the time stamp, fill up with NaN)
+            n_keys = len(self.keys)
+            cluster_properties = [_c[0] + (n_keys - len(_c[0])) * [np.nan] for _c in cluster_data]
             pixel_lists = [cluster_data[i][1] for i in range(len(cluster_data))]
             self.df = pd.DataFrame(data=cluster_properties, columns=self.keys)
             self.df['pixels'] = pixel_lists
@@ -356,6 +367,9 @@ class clusterReader:
             self.T_alive = self.n_frames * self.acq_time
         else:
             self.T_alive = self.df['time'].to_numpy()[-1]
+        if self.T_alive <= 0.0:
+            print("!!! no valid time information in file - rates cannot be determined")
+            self.T_alive = float('nan')
 
         # *==* remove empty records (i.e. frames without any cluster)
         is_not_nan = self.df['x_mean'].notna()
@@ -542,16 +556,20 @@ class clusterReader:
             """helper to produce stacked histograms for alpha, beta and gamma candidates"""
             _vals = (self.df[self.sel_alpha][key], self.df[self.sel_beta][key], self.df[self.sel_gamma][key])
             _labels = ('ɑ', 'β', 'γ')
-            _colors = ('r', 'b', 'y')
+            _colors = ('red', 'deepskyblue', 'gold')
             return plt.hist(_vals, label=_labels, bins=_bins, color=_colors, alpha=0.75, rwidth=0.75, stacked=True)
 
         # *==* histogram energy distributions
         _key = "energy"
-        mx = min(max(self.df[self.sel_alpha][_key]), 4990)
+        try:
+            mx = min(max(self.df[self.sel_alpha][_key]), 4990)
+        except Exception:
+            mx = 1500
         f = 10 ** int(np.log10(mx / 5))
         _bins = np.linspace(0, mx, int(mx / f) + 1)
         _rc_hist = stacked_hists(_key, _bins)
-        plt.hist(self.df[self.is_clean_alpha][_key], _bins, color='red', alpha=0.5)
+        # show clean alphas
+        plt.hist(self.df[self.is_clean_alpha][_key], _bins, color='darkred', rwidth=0.75, alpha=0.3)
         plt.xlabel("Cluster energy (keV)")
         plt.ylabel(f"Counts / {f} keV")
         _tl = self.T_alive

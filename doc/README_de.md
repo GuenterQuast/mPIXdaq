@@ -135,7 +135,7 @@ Um zu beginnen, folgen Sie den nachstehenden Schritten:
 
  - Richten Sie auf Linux-Systemen die USB-Schnittstelle Ihres Computers so 
    ein, dass sie den miniPIX-Detektor erkennt:  
-   ``sudo install_driver_rules.sh`` (nur einmal auszuführen),
+   ``sudo ./install_driver_rules.sh`` (nur einmal auszuführen),
    und schließen Sie dann den *miniPIX* an Ihren Computer an.  
 
 Das Paket kann auch in Ihrer virtuellen Python-Umgebung installiert werden:
@@ -179,9 +179,10 @@ Festplatte werden angezeigt, indem Sie eingeben:
 
 ```
 > run_mPIXdaq.py -h
-usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-f FILE] [-w WRITEFILE] [-t TIME]
-                      [--circularity_cut CIRCULARITY_CUT] [--flatness_cut FLATNESS_CUT] [-p PRESCALE] [-r READFILE] [-b BADPIXELS]
-                      [--no-kbdControl] [--no-guiControl]
+usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-f FILE] [-w WRITEFILE]
+                      [-t TIME] [--circularity_cut CIRCULARITY_CUT]
+                      [--flatness_cut FLATNESS_CUT] [--emx_cut EMX_CUT] [-p PRESCALE]
+                      [-r READFILE] [-b BADPIXELS] [--no-kbdControl]
 
 Read, analyze & display miniPIX data
 
@@ -200,7 +201,8 @@ options:
   --circularity_cut CIRCULARITY_CUT
                         cut on circularity for alpha detection (0.5)
   --flatness_cut FLATNESS_CUT
-                        cut on flatness for alpha detection (0.6)
+                        cut on flatness for alpha detection (0.5)
+  --emx_cut EMX_CUT     cut on maximum pixel energy (keV)
   -p PRESCALE, --prescale PRESCALE
                         prescaling factor for frame analysis
   -r READFILE, --readfile READFILE
@@ -208,7 +210,7 @@ options:
   -b BADPIXELS, --badpixels BADPIXELS
                         file with bad pixels to mask
   --no-kbdControl       switch off keyboard control
-  --no-guiControl       switch off gui control
+
 ```
 
 Als Alternative zur Kommandozeile wird das Skript ``grun_mPIXdaq.py`` 
@@ -338,6 +340,10 @@ die Option *--readfile* eingelesen werden, wodurch Sie dann die Clusteranalyse
 *mPIXdaq* implementiert sind. 
 Falls Ihr miniPIX-Gerät unter rauschenden Pixeln leidet, kann mit der 
 Option *--badpixel* eine Bad-Pixel-Karte angegeben werden.
+Beachten Sie, dass die Belichtungszeit nicht aus *.clog*-, *.txt*-, *.pmf*- 
+und *.npy*-Dateien übernommen wird; geben Sie sie mit der Option `-a` an, z. B. 
+`run_mPIXdaq.py -r daten.clog -a 0.025 -w clusters.yml`, damit Zeitstempel 
+und Raten stimmen.
 
 
 ## Implementierungsdetails
@@ -463,7 +469,7 @@ Frame- oder Clusterdaten werden als Listen von Paaren aus Pixelindizes
 und Pixelenergien für alle Pixel mit Energie ungleich null unter den 
 Schlüsseln *frame_data:* bzw. *cluster_data:* gespeichert. Diese Dateien 
 können mit folgendem Python-Code in ein *Python*-Dictionary geladen werden:   
-  >  `yaml_dict = yaml.load(open('<filename>', 'r'), Loader=yaml.CLoader)`  
+  >  `yaml_dict = yaml.load(open('<filename>', 'r'), Loader=yaml.CSafeLoader)`  
 
 und Frame- oder Clusterdaten wie folgt in eine *Python*-Liste entpackt werden:  
   >   `list_of_framedata = yaml_dict["frame_data"]`  bzw.  
@@ -726,6 +732,7 @@ class frameAnalyzer:
     - unit: unit of energy measurement ("keV" or "µs ToT")
     - circ: circularity of "round" clusters (0. - 1.)
     - flat: flatness of energy distribution of pixels in clusters (0. - 1.)
+    - emx: minimum value of maximum pixel energy for alpha candidates (keV)
     - acq_time: accumulation time per read-out frame
     - prescale: prescale factor for frame analysis
 ``` 

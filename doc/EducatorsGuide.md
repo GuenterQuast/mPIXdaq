@@ -459,8 +459,8 @@ Here is a code example, assuming the data is stored in a *pandas* data frame *df
 
     # apply cuts on these quantities
     dEdx_cut = 80
-    circularity_cut = 0.3
-    flatness_cut = 0.4
+    circularity_cut = 0.5
+    flatness_cut = 0.5
     is_high_dEdx = df['Epix_mean'] > dEdx_cut
     is_circular = df['circularity'] >= circularity_cut
     is_flat = df['flatness'] > flatness_cut
