@@ -178,9 +178,10 @@ online analysis and and data archival to disk are shown by typing
 
 ```
 > run_mPIXdaq.py -h
-usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-f FILE] [-w WRITEFILE] [-t TIME]
-                      [--circularity_cut CIRCULARITY_CUT] [--flatness_cut FLATNESS_CUT] [-p PRESCALE] [-r READFILE] [-b BADPIXELS]
-                      [--no-kbdControl]
+usage: run_mPIXdaq.py [-h] [-v VERBOSITY] [-o OVERLAY] [-a ACQ_TIME] [-f FILE] [-w WRITEFILE]
+                      [-t TIME] [--circularity_cut CIRCULARITY_CUT]
+                      [--flatness_cut FLATNESS_CUT] [--emx_cut EMX_CUT] [-p PRESCALE]
+                      [-r READFILE] [-b BADPIXELS] [--no-kbdControl]
 
 Read, analyze & display miniPIX data
 
@@ -200,6 +201,7 @@ options:
                         cut on circularity for alpha detection (0.5)
   --flatness_cut FLATNESS_CUT
                         cut on flatness for alpha detection (0.5)
+  --emx_cut EMX_CUT     cut on maximum pixel energy (keV)
   -p PRESCALE, --prescale PRESCALE
                         prescaling factor for frame analysis
   -r READFILE, --readfile READFILE
@@ -207,6 +209,7 @@ options:
   -b BADPIXELS, --badpixels BADPIXELS
                         file with bad pixels to mask
   --no-kbdControl       switch off keyboard control
+
 ```
 
 As an alternative to the command line, a script ``grun_mPIXdaq.py`` is
@@ -697,6 +700,7 @@ class frameAnalyzer:
     - unit: unit of energy measurement ("keV" or "µs ToT")
     - circ: circularity of "round" clusters (0. - 1.)
     - flat: flatness of energy distribution of pixels in clusters (0. - 1.)
+    - emx: minimum value of maximum pixel energy for alpha candidates (keV)
     - acq_time: accumulation time per read-out frame
     - prescale: prescale factor for frame analysis
 ``` 

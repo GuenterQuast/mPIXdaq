@@ -482,9 +482,9 @@ relevant ist.
 
 Quantitative Messungen zur Demonstration des Energieverlusts in Luft (bzw. des 
 „Bremsvermögens") lassen sich durchführen, wenn eine dünne, vorzugsweise offene 
-und monoenergetische α-Quelle, z. B. Am-241, zur Verfügung steht. α-Teilchen 
+und mono-energetische α-Quelle, z. B. Am-241, zur Verfügung steht. α-Teilchen 
 werden anhand der oben erläuterten Cluster-Eigenschaften ausgewählt, indem ein 
-hoher mittlerer Energiedeposit pro Pixel, eine kreisförmige Clusterform und eine 
+hoher mittlere Energiedeposition pro Pixel, eine kreisförmige Clusterform und eine 
 nicht-flache Energieverteilung gefordert werden.  
 Hier ein Codebeispiel, unter der Annahme, dass die Daten in einem *pandas*-Dataframe 
 *df* gespeichert sind:
@@ -499,8 +499,8 @@ Hier ein Codebeispiel, unter der Annahme, dass die Daten in einem *pandas*-Dataf
 
     # apply cuts on these quantities
     dEdx_cut = 80
-    circularity_cut = 0.3
-    flatness_cut = 0.4
+    circularity_cut = 0.5
+    flatness_cut = 0.5
     is_high_dEdx = df['Epix_mean'] > dEdx_cut
     is_circular = df['circularity'] >= circularity_cut
     is_flat = df['flatness'] > flatness_cut
