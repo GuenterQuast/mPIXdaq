@@ -105,7 +105,7 @@ def import_pixet():
     # import Advacam libraries
     pypixet = importlib.import_module(advacam_libs + ".pypixet", package=__package__)
     pixetVersion = importlib.import_module(advacam_libs + ".pixetVersion", package=__package__).pixetVersion
-    print(f"*==* loaded miniPIX libraries for platform {mach}, architecture {arch} on system {syst}")
+    print(f"*==* pypixet vers. {pixetVersion} for platform {mach}, architecture {arch} on system {syst}")
 
 
 # function for conditional import from npy_append_array
@@ -262,19 +262,25 @@ class miniPIXdaq:
             print(f"!!! error starting pypixet", e)
 
         self.pixet = pypixet.pixet
-        print("       pypixet vers.", self.pixet.VERSION)
         devs = self.pixet.devicesByType(self.pixet.DevType.MPX2)  # miniPIX (EDU) uses the mediPIX2 chip
         if len(devs) == 0:
             print("!!! no miniPIX device found")
             return
-        # retrieve device parameters
         self.id = 0  # use first connected device
         self.dev = devs[self.id]
-        print(f"*==* found device {self.dev.fullName()}")
+        print(f"*==* pixet vers. {self.pixet.VERSION} initialized")
+
+        # load config for device
+        try:
+            self.dev.loadFactoryConfig()
+            print(f"  *  loaded factory configuration for device {self.dev.fullName()}")
+        except:
+            print(f"*!!! failed loading factory configuration for device {self.dev.fullName()}")
+
+        # collect device info
         self.get_device_info()
         mpixControl.deviceInfo = self.deviceInfo  # set mpixcontrol sensor info
         self.npx = self.deviceInfo["width"]
-
         # device initialization
         # - operation modes: 0: hit count, 1: time-over-threshold, 2: 1-hit, 3: time-of-arrival
         OPMs = {"count": 0, "ToT": 1, "1hit": 2, "ToA": 3}
@@ -282,9 +288,9 @@ class miniPIXdaq:
         self.dev.pixcfg.setModeAll(OPMs["ToT"])
         # - check if calibration data (in .xml file) is available, exit if not
         if self.dev.hasCalibration():
-            print("*==* running in ToT mode converted to keV")
+            print("  *  running in ToT mode converted to keV")
         else:
-            exit("!!! no calibration data found - provide calibration XML file!")
+            exit("*!!! no calibration data found - provide calibration XML file!")
 
         # - set parameters controlling data acquisition
         #    -  ac_count, ac_time, (fileName)
@@ -319,7 +325,7 @@ class miniPIXdaq:
             self.ac_count = int((self.ac_time + 0.25) / 0.5)  # approx. 0.5 s per frame
             self.ac_time /= self.ac_count  # overlay ac_count frames
             mpixControl.daqSettings['acq_count'] = self.ac_count  # store in global space
-        print(" ** daq in call-back mode", clbk_mode)
+        print("  *  daq in call-back mode", clbk_mode)
 
     def get_device_info(self):
         """get and store device parameters in dictionary"""
@@ -339,18 +345,18 @@ class miniPIXdaq:
         self.deviceInfo["bias"] = pars.getValue("BiasSense")
 
     def print_device_info(self):
-        print("miniPIX device info:")
-        print(f"   {self.deviceInfo['dn']}, ID: {self.deviceInfo['id']}, Firmware: {self.deviceInfo['fw']}")
+        print("  miniPIX device info:")
+        print(f"    {self.deviceInfo['dn']}, ID: {self.deviceInfo['id']}, Firmware: {self.deviceInfo['fw']}")
         print(
-            f"   Temp: {self.deviceInfo['temp']:.1f}, Bias: {self.deviceInfo['bias']:.1f}, frequena: {self.deviceInfo['frq']:.2f} MHz"
+            f"    Temp: {self.deviceInfo['temp']:.1f}°, bias: {self.deviceInfo['bias']:.1f}, frequency: {self.deviceInfo['frq']:.2f} MHz"
             + f"  sensor type: {self.deviceInfo['type']}"
             + f"  pitch: {self.deviceInfo['pitch']} µm"
             + f"  thickness: {self.deviceInfo['thickness']} µm"
             + f"  width {self.deviceInfo['width']}  height: {self.deviceInfo['height']}"
         )
         rc, n_good, n_bad, frame = self.dev.doDigitalTest()
-        print(f"   good pixels {n_good},  bad pixels {n_bad}") if rc == 0 else print("  Digital test failed")
-        print(f"   acquisition time min: {self.dev.acqTimeMin()} s    max: {self.dev.acqTimeMax()} s")
+        print(f"    good pixels {n_good},  bad pixels {n_bad}") if rc == 0 else print("  Digital test failed")
+        print(f"    acquisition time min: {self.dev.acqTimeMin()} s    max: {self.dev.acqTimeMax()} s")
         hasCalibration = self.dev.hasCalibration()
         npx = self.npx
         if hasCalibration:
@@ -360,7 +366,7 @@ class miniPIXdaq:
             c = np.array(c)
             t = np.array(t)
             print(
-                "   calibration parameters:"
+                "    calibration parameters:"
                 + f"  a: {a.mean():.3g} +/- {a.std():.2g}"
                 + f"  b: {b.mean():.3g} +/- {b.std():.2g}"
                 + f"  c: {c.mean():.3g} +/- {c.std():.2g}"
@@ -1442,7 +1448,7 @@ class runDAQ:
                 if self.verbosity > 1:
                     self.daq.print_device_info()
                 if self.verbosity > 0:
-                    print()
+                    print("  *  data acquisition initialized")
                     print(f"     -> frames of {self.acq_time} s duration")
                     print(f"     -> graphics overlay of {self.n_overlay} frames with {self.acq_time} s")
                     if self.prescale_analysis != 1:
