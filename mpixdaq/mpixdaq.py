@@ -890,9 +890,11 @@ class mpixGraphs:
         # end
         # set paused mode and set state to "ending"
         mpixControl.cmdQ.put('E')
+        # if still active, set pause mode and update Buttons
         if mpixControl.mpixActive.is_set():
+            self.button_end.label.set_text('CLOSE')
             self.button_pr.label.set_text('ending')
-            self.button_pr.disconnect(self.id_button_pr)
+            self.button_pr.set_active(False)
             if not mpixControl.from_file:
                 self.stat_text.set_text("- - ending - -")
 
@@ -1706,7 +1708,11 @@ class runDAQ:
                     _ = self.daq.dataQ.get()
             self.t_pause = time.time()
             if mpixControl.kbd_control:
-                print("  ending ...   ", end="\r", flush=True)
+                print(
+                    "  ending ...  type 'E', click 'CLOSE' or close gaphics window to terminate        ",
+                    end="\r",
+                    flush=True,
+                )
         else:
             self.dt_paused += time.time() - self.t_pause
             # set end flag
