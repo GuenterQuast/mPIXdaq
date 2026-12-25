@@ -18,7 +18,6 @@ dependencies = [
     "NumPy",
     "npy_append_array",
     "pandas",
-    "pyqt5",
     "pyyaml",
     "Scipy",
     ]
