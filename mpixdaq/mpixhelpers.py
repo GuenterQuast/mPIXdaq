@@ -1,189 +1,25 @@
 """Helper functions for mpixdaq
 
-- class fileDecoders to decode  various input file formats: mPIXdaq .npy and .yml and Advacam .txt, .pmf and .clog
 - class clusterReader() to read (and analyze) pixel clusters written with mPIXdaq
+- class frameReader() extends clusterReader to files with pixel frames without cluster data
 - function plot_cluster() to plot energy map of pixel cluster
 - class shmManager for management of shared memory blocks
 
 """
 
 import argparse
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 from multiprocessing import shared_memory
 import pandas as pd
 from scipy.stats import sigmaclip
-import re
 import yaml
-import gzip
 import sys
 
-
-class fileDecoders:
-    """Collection of decoders for various input file formats
-    supports mPIXdaq .npy and .yml and Advacam .txt, .pmf and .clog
-    """
-
-    @classmethod
-    def mPIXdaq_yml(cls, ymlfile):
-        """Read data from yaml file (the default file format of mPIXdaq)
-        and yield individual frames from file
-
-        Args:
-        * ymlfile:  file handle file in mPIXdaq .yml format
-        """
-        dtype = "unknown"
-        meta_blk = ''
-        while True:
-            _l = ymlfile.readline()
-            if not _l:
-                break
-            if isinstance(_l, bytes):
-                _l = _l.decode()  # needed for gzip returning bytes objects
-            if _l.startswith("frame_data:"):
-                dtype = "frame"
-                break
-            if _l.startswith("cluster_data"):
-                dtype = "clusters"
-                break
-            meta_blk += _l
-        # decode meta-data
-        meta_data = yaml.load(meta_blk, Loader=yaml.CSafeLoader)
-
-        if dtype == "frame":
-            return meta_data, cls.frame_generator(ymlfile)
-        elif dtype == "clusters":
-            return meta_data, cls.frame_from_clusters_generator(ymlfile)
-
-    @staticmethod
-    def frame_generator(ymlfile):
-        """generator returning frames from data block of yaml file with frames"""
-        in_datablk = True
-        while in_datablk:
-            data_blk = ''
-            while True:
-                _l = ymlfile.readline()
-                if not _l:
-                    in_datablk = False
-                    break
-                if isinstance(_l, bytes):
-                    _l = _l.decode()  # needed for gzip returning bytes objects
-                if _l == '\n':
-                    break
-                elif _l.startswith("...") or _l.startswith("eor_data:"):
-                    in_datablk = False
-                    break
-                data_blk += _l
-            if not in_datablk:
-                break
-            yield yaml.load(data_blk, Loader=yaml.CSafeLoader)[0]
-
-    @staticmethod
-    def frame_from_clusters_generator(ymlfile):
-        """generator returning frames from data block of yaml file with clusters"""
-        in_datablk = True
-        t_stamp0 = None  # no frame seen yet
-        fdata = []
-        while in_datablk:
-            data_blk = ''
-            while True:
-                _l = ymlfile.readline()
-                if not _l:
-                    yield fdata  # deliver last frame
-                    in_datablk = False
-                    break
-                if isinstance(_l, bytes):
-                    _l = _l.decode()  # needed for gzip returning bytes objects
-                if _l == '\n':
-                    break
-                elif _l.startswith("...") or _l.startswith("eor_data:"):
-                    yield fdata  # deliver last frame
-                    in_datablk = False
-                    break
-                data_blk += _l
-            if not in_datablk:
-                break
-            if data_blk != '':
-                cdata = yaml.load(data_blk, Loader=yaml.CSafeLoader)[0]
-            else:
-                continue
-            t_stamp = cdata[0][0]
-            cluster = cdata[1]
-            if t_stamp0 is None:  # very first frame
-                t_stamp0 = t_stamp
-                fdata = cluster
-            elif t_stamp <= t_stamp0:
-                fdata += cluster  # append new cluster
-            else:
-                t_stamp0 = t_stamp
-                yield fdata  # deliver completed frame
-                fdata = cluster  # initialize next frame
-
-    @staticmethod
-    def Advacam_clog(file):
-        """Read data in Advacam .clog format and yield frame
-
-        Args:
-        * file: file handle
-        """
-
-        width = 256
-        frame = None  # no frame seen yet
-        while True:
-            _l = file.readline()
-            if not _l:
-                break
-            if isinstance(_l, bytes):
-                _l = _l.decode()  # needed for gzip returning bytes objects
-            if _l[0:5] == "Frame":  # new start-of-frame found
-                if frame is not None:
-                    yield frame  # also deliver empty frames, needed for correct timing
-                frame = []
-            elif _l[0] == '[':  # new cluster, list of pixels [x, y, energy]
-                if frame is None:
-                    frame = []
-                for _p in re.findall(r"\[([^\[\]]+)\]", _l):
-                    _pxl = [float(_v) for _v in _p.split(',')]
-                    frame.append([int(_pxl[0] + _pxl[1] * width), round(_pxl[2])])
-        if frame is not None:
-            yield frame  # deliver last frame
-        file.close()
-
-    # function to read frame data in advacam .txt (sparse matrix) format
-    @staticmethod
-    def Advacam_txt(file):
-        """Read frame data in Advacam .txt or .pmf (sparse matrix) format
-
-        A frame contains lines with pairs of pixel number and pixel value;
-        frames are separated by a line containing a '#'
-
-        Args:
-        * file: file handle
-        """
-
-        frame = []
-        while True:
-            _l = file.readline()
-            if not _l:
-                break
-            if isinstance(_l, bytes):
-                _l = _l.decode()  # needed for gzip returning bytes objects
-            _l = _l.strip()
-            if _l == '':  # skip empty lines
-                continue
-            if _l != '#':  # not end of frame
-                # add pixel number and value to current pixel list
-                _pxl = _l.split()
-                _idpx = int(_pxl[0])
-                _e = float(_pxl[1])
-                frame.append([_idpx, round(_e)])
-            else:
-                yield frame
-                frame = []
-        if frame:  # last frame not terminated by '#'
-            yield frame
-        file.close()
+from .analysis import classify, frameAnalyzer
+from .fileio import fileDecoders, frameFile, open_file, split_suffix  # fileDecoders for compatibility
 
 
 def pxl2map(pxlist):
@@ -252,7 +88,7 @@ class clusterReader:
     Default cuts on cluster features are used to classify clusters as ɑ, β or γ signatures.
 
       ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
-      β: shape is not round, low ionization per pixel, >5 pixels
+      β: shape is not round, low ionization per pixel, >4 pixels
       γ: not (ɑ or β)
 
     Methods:
@@ -289,8 +125,9 @@ class clusterReader:
         self.emx_cut = emx_cut  # cut on maximum pixel energy
         self.no_saturation = no_saturation  #  ignore clusters with saturated pixels
 
-    def parse_args(self):
-        """parse command line arguments"""
+    @staticmethod
+    def argparser():
+        """define command line arguments"""
 
         parser = argparse.ArgumentParser(description="read cluster data and show summary")
         parser.add_argument("filename")
@@ -309,7 +146,17 @@ class clusterReader:
         parser.add_argument(
             '-n', '--no-saturation', dest='no_saturation', action='store_true', help='neglect ɑ with saturated pixels'
         )
-        args = parser.parse_args()
+        return parser
+
+    def parse_args(self):
+        """parse command line arguments"""
+
+        args = self.argparser().parse_args()
+        self.set_args(args)
+
+    def set_args(self, args):
+        """set input file name and cut values from command line arguments"""
+
         self.filename = args.filename
 
         # *==* selection cuts ...
@@ -340,9 +187,9 @@ class clusterReader:
             self.df = pd.read_csv(fn)
             self.meta_data = {}
             self.input_dict = None
-        elif '.yml' in fn:  # or from file in yaml format
-            f = gzip.open(fn, 'rb') if fn.split('.')[-1] == 'gz' else open(fn, 'r')
-            self.input_dict = yaml.load(f, Loader=yaml.CSafeLoader)  # safe: no code execution
+        elif split_suffix(fn)[0] in frameFile.yaml_formats:  # or from file in yaml format
+            with open_file(fn) as f:
+                self.input_dict = yaml.load(f, Loader=yaml.CSafeLoader)  # safe: no code execution
             if 'cluster_data' not in self.input_dict.keys():
                 print("!!! no cluster data found in file - exiting!")
                 sys.exit(1)
@@ -378,20 +225,7 @@ class clusterReader:
             print(f"removing empty records: {n_empty} removed")
             self.df = self.df[is_not_nan]
 
-        # *==* determine total number of clusters in data set
-        self.n_clusters = len(self.df)
-        # *==* add some (useful) derived features to quantify cluster properties
-        #  - mean pixel energy
-        self.df['Epix_mean'] = self.df['energy'] / self.df['n_pix']
-        #  - circularity defined as the ratio of the smaller and the larger eigenvalue
-        #    of the covariance matrix of the pixels in a cluster
-        self.df['circularity'] = self.df['var_mn'] / np.maximum(self.df['var_mx'].to_numpy(), 0.001)
-        #  - flatness (of energy distribution) as the ratio of maximum variances
-        #    of pixel and energy distributions in clusters
-        self.df['flatness'] = self.df['varE_mx'] / np.maximum(self.df['var_mx'].to_numpy(), 0.001)
-        #  - straightness"
-        if 'w' in self.df.keys():
-            self.df['straightness'] = self.df[['w', 'h']].max(axis=1) / self.df['n_pix']
+        self._add_features()
 
         # *==* meta data
         self.meta_data['N_frames'] = self.n_frames
@@ -417,57 +251,56 @@ class clusterReader:
 
         return self.df, self.meta_data
 
+    def _add_features(self):
+        """count clusters and add derived features to data frame"""
+
+        # *==* determine total number of clusters in data set
+        self.n_clusters = len(self.df)
+        # *==* add some (useful) derived features to quantify cluster properties
+        #  - mean pixel energy
+        self.df['Epix_mean'] = self.df['energy'] / self.df['n_pix']
+        #  - circularity defined as the ratio of the smaller and the larger eigenvalue
+        #    of the covariance matrix of the pixels in a cluster
+        self.df['circularity'] = self.df['var_mn'] / np.maximum(self.df['var_mx'].to_numpy(), 0.001)
+        #  - flatness (of energy distribution) as the ratio of maximum variances
+        #    of pixel and energy distributions in clusters
+        self.df['flatness'] = self.df['varE_mx'] / np.maximum(self.df['var_mx'].to_numpy(), 0.001)
+        #  - straightness"
+        if 'w' in self.df.keys():
+            self.df['straightness'] = self.df[['w', 'h']].max(axis=1) / self.df['n_pix']
+
     def set_selection_masks(self):
-        """classification of cluster types"""
+        """classification of cluster types, see function classify() in mpixdaq.analysis"""
 
-        # *==* set boolean masks for selection
-        is_small = self.df['n_pix'] <= self.small_cut  #
-        is_circular = self.df['circularity'] >= self.circularity_cut  # circular shape
-        is_flat = self.df['flatness'] > self.flatness_cut  # flat energy distribution
         if 'e_mx' in self.df.keys():
-            is_high_dEdx = self.df['e_mx'] > self.emx_cut  # high energy loss per pixel
-        else:
-            is_high_dEdx = self.df['Epix_mean'] > self.emean_cut  # high energy loss per pixel
-
-        # *==* definition of ɑ candidates
-        # alphas have
-        #   - a round cluster shape with
-        #   - a peaking energy distribution and
-        #   - a large value of the maximum pixel energy
-        shape_is_alpha = is_circular & ~is_flat
-        # a loose ɑ definition based only on dEdx
-        is_cand_alpha = is_high_dEdx
-        # a tight ɑ definition as the logical 'and' of criterea
-        is_alpha = shape_is_alpha & is_high_dEdx
-        # avoid non-linearity of response if max. pixel energy is too high
-        if 'e_mx' in self.df.keys():
+            e_dep, e_dep_cut = self.df['e_mx'], self.emx_cut
             is_saturating = self.df['e_mx'] > 1200
-        else:
+        else:  # maximum pixel energy not contained in old files, use mean pixel energy
+            e_dep, e_dep_cut = self.df['Epix_mean'], self.emean_cut
             is_saturating = self.df['Epix_mean'] > 210
-        self.is_clean_alpha = is_alpha & ~is_saturating
 
-        # *==* definition of β candidates (long non-alpha tracks with low small dEdx)
-        shape_is_beta = ~shape_is_alpha & ~is_small
-        is_beta = shape_is_beta & ~is_high_dEdx  #  request β shape  & low energy deposits
-
-        # *==* define γ candidates (low-multiplicity clusters with small dEdx)
-        is_gamma = is_small & ~is_high_dEdx
-
-        # *==* define muon candidates (ling, straight beta-like traces)
-        if 'straightness' in self.df.keys():
-            is_muon = is_beta & (self.df['straightness'] > 0.9) & (self.df['n_pix'] > 25)
-        else:
-            is_muon = None
+        selection = classify(
+            self.df['n_pix'],
+            self.df['circularity'],
+            self.df['flatness'],
+            e_dep,
+            straightness=self.df.get('straightness'),
+            small_cut=self.small_cut,
+            circularity_cut=self.circularity_cut,
+            flatness_cut=self.flatness_cut,
+            e_dep_cut=e_dep_cut,
+        )
+        # avoid non-linearity of response if max. pixel energy is too high
+        self.is_clean_alpha = selection['alpha'] & ~is_saturating
 
         # export selection
         if self.no_saturation:
             self.sel_alpha = self.is_clean_alpha  # well-measured alphas only
         else:
-            self.sel_alpha = is_alpha
-        # self.sel_alpha = is_cand_alpha  # alternative: selection based only on dEdx
-        self.sel_beta = is_beta
-        self.sel_gamma = is_gamma
-        self.sel_muon = is_muon
+            self.sel_alpha = selection['alpha']
+        self.sel_beta = selection['beta']
+        self.sel_gamma = selection['gamma']
+        self.sel_muon = selection['muon']
 
     def __call__(self):
         """read read data, print meta data, initialize selection cuts, collect and print statistics"""
@@ -584,6 +417,199 @@ class clusterReader:
         plt.yscale('log')
         plt.legend()
         return plt.gcf()
+
+
+class frameReader(clusterReader):
+    """Read files with clusters and also files with pixel frames, print meta data and statistics
+
+    Extends class clusterReader; clusters in pixel frames are searched for and their features are
+    determined with class frameAnalyzer from mpixdaq.analysis, i.e. exactly as is done during data taking.
+
+    Supported formats:
+
+       - clusters with their features, as written by mPIXdaq (.yml or .csv), optionally compressed
+       - pixel frames without cluster features, optionally compressed (.gz or .zip):
+          - .yml or .yaml written by mPIXdaq (option -f)
+          - .clog, .txt or .pmf written by the Advacam Pixet program
+          - .npy or .npz with 2d frames, i.e. an array of shape (n_frames, 256, 256)
+
+    Only .yml files contain the exposure time per frame; for all other formats with pixel
+    frames it must be specified (parameter acq_time or option -a) to obtain correct rates.
+
+    Methods in addition to those of clusterReader:
+
+       * parse_args(): additional options -a (exposure time per frame) and -w (output file)
+       * read_data(): additionally accepts files with pixel frames
+       * write_csv(): write cluster features to a .csv file
+       * __call__(): as clusterReader, and write .csv file if requested with option -w
+    """
+
+    def __init__(self, filename=None, acq_time=0.5):
+        """
+        Args:
+          - filename: name of input file
+          - acq_time: exposure time per frame in s, only used if not contained in input file
+        """
+        super().__init__(filename)
+        self.default_acq_time = acq_time
+        self.csv_filename = None  # name of output file, set by option -w
+
+    @staticmethod
+    def argparser():
+        """define command line arguments: those of clusterReader and options -a and -w"""
+
+        parser = clusterReader.argparser()
+        parser.description = "read cluster or frame data and show summary"
+        parser.add_argument(
+            '-a',
+            '--acq_time',
+            type=float,
+            default=0.5,
+            help='exposure time/frame in seconds, only used for frame data without meta data (0.5)',
+        )
+        parser.add_argument(
+            '-w', '--writecsv', type=str, default='', help='file to write cluster features in .csv format'
+        )
+        return parser
+
+    def parse_args(self):
+        """parse and check command line arguments"""
+
+        parser = self.argparser()
+        args = parser.parse_args()
+        if args.acq_time <= 0.0:
+            parser.error("acquisition time (option -a) must be larger than zero")
+        if args.writecsv != '':
+            csv_path = Path(args.writecsv)
+            if csv_path.suffix == '':
+                csv_path = Path(args.writecsv + '.csv')
+            if not csv_path.name.lower().endswith(('.csv', '.csv.gz')):
+                parser.error("output file (option -w) must be of type .csv or .csv.gz")
+            if csv_path.resolve() == Path(args.filename).resolve():
+                parser.error("output file (option -w) must be different from input file")
+            if not csv_path.parent.is_dir():
+                parser.error(f"directory {csv_path.parent} of output file (option -w) does not exist")
+            self.csv_filename = str(csv_path)
+
+        self.set_args(args)
+        self.default_acq_time = args.acq_time
+
+    def read_data(self, fn=None, pr=True):
+        """load clusters from file, or load pixel frames and determine clusters
+
+        Returns:
+           -  data frame with cluster data
+           -  meta-data dictionary
+        """
+        if fn is not None:
+            self.filename = fn
+        if self.filename is None:
+            sys.exit("!!! no filename given - exiting!")
+
+        if split_suffix(self.filename)[0] == '.csv' or self._has_clusters():
+            return super().read_data(pr=pr)
+        return self._read_frame_data(pr)
+
+    def _has_clusters(self):
+        """check whether file is in yaml format and contains clusters"""
+        if split_suffix(self.filename)[0] not in frameFile.yaml_formats:
+            return False
+        with open_file(self.filename) as f:
+            for _l in f:
+                if _l.startswith(b"cluster_data"):
+                    return True
+                if _l.startswith(b"frame_data:"):
+                    break
+        return False
+
+    def write_csv(self, fn=None):
+        """Write cluster features to .csv file
+
+        The file contains the same columns as .csv files written by mPIXdaq, followed by the derived
+        features (circularity, flatness ...), but not the lists of pixels. As in mPIXdaq, lines with
+        only a time stamp represent frames without clusters. The file can be read by clusterReader.
+
+        Args:
+          - fn: name of output file; default is the file name given with option -w
+        """
+        fn = self.csv_filename if fn is None else fn
+        derived = ['Epix_mean', 'circularity', 'flatness', 'straightness']
+        df = self.df.drop(columns='pixels', errors='ignore')
+        df = df.round({_k: 4 for _k in derived})
+        # add frames without clusters, sorted by time
+        df = pd.concat([df, pd.DataFrame({'time': self._empty_times()})], ignore_index=True)
+        df = df.sort_values('time', kind='stable')
+        df['n_pix'] = df['n_pix'].astype('Int64')  # keep integer type if there are empty lines
+        df.to_csv(fn, index=False)
+        print(f"*==* features of {self.n_clusters} clusters written to file {fn}\n", flush=True)
+
+    def _empty_times(self):
+        """get time stamps of frames without clusters, which are not contained in the data frame"""
+        if split_suffix(self.filename)[0] == '.csv':
+            times = pd.read_csv(self.filename, usecols=['time', 'x_mean'])
+            return times['time'][times['x_mean'].isna()].tolist()
+        if self.input_dict is not None and 'cluster_data' in self.input_dict:
+            return [float(_c[0][0]) for _c in self.input_dict['cluster_data'] if len(_c[0]) == 1]
+        return self.empty_times
+
+    def __call__(self):
+        """as clusterReader.__call__(), and write cluster features to file if requested"""
+        super().__call__()
+        if self.csv_filename is not None:
+            self.write_csv()
+
+    def _read_frame_data(self, pr=True):
+        """Read pixel frames and determine clusters and their properties with class frameAnalyzer"""
+
+        records = []  # list of cluster properties
+        pixels = []  # list of [pixel index, energy] per cluster
+        self.n_frames = 0
+        self.empty_times = []  # time stamps of frames without clusters
+
+        with frameFile(self.filename) as frames:
+            meta = frames.meta
+            acq_time = meta.get('meta_data', {}).get('acq_time', self.default_acq_time)
+            print(" .... searching for clusters in pixel frames, be patient ...", flush=True)
+            frameAna = frameAnalyzer(frames.npx)
+            for frame in frames:
+                timestamp = self.n_frames * acq_time
+                self.n_frames += 1
+                clusters, pixel_indices = frameAna(frame)
+                if clusters is None:
+                    self.empty_times.append(round(timestamp, 3))
+                    continue
+                records += [frameAna.cluster_record(timestamp, _c) for _c in clusters]
+                frame1d = frame.reshape(-1)
+                pixels += [np.column_stack((_idx, frame1d[_idx])).tolist() for _idx in pixel_indices]
+        if len(records) == 0:
+            sys.exit(f"!!! no clusters found in {self.n_frames} frames - exiting!")
+
+        self.df = pd.DataFrame(data=records, columns=frameAnalyzer.keys)
+        self.df['pixels'] = pixels
+        self._add_features()
+
+        self.input_dict = meta if meta else None
+        self.acq_time = acq_time
+        self.T_alive = self.n_frames * acq_time
+        self.meta_data = dict(meta.get('meta_data', {}))
+        self.meta_data.update(
+            acq_time=acq_time, N_frames=self.n_frames, N_clusters=self.n_clusters, T_alive=self.T_alive
+        )
+
+        if pr:
+            print("\n*==* Contents of file", self.filename)
+            if meta:
+                device = meta.get('deviceInfo', {}).get('dn', '(unknown)')
+                print(f"  Data written on {self.meta_data.get('time', '(unknown)')}  with device  {device}")
+            else:
+                print("   no device information available")
+                print(f"   no exposure time in file - assuming {acq_time} s per frame (set with option -a)")
+            print(f"  {self.n_frames} frames of {acq_time}s exposure time, {len(self.empty_times)} without clusters")
+            print(f"  {self.n_clusters} clusters -> rate = {self.n_clusters / self.T_alive:.3g} Hz")
+            print("\n*==* cluster features:\n  ", self.df.keys())
+            print()
+
+        return self.df, self.meta_data
 
 
 class shmManager:

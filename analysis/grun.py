@@ -15,11 +15,15 @@ in einer per `if __name__ == "__main__":` geschützten Funktion)
 aufrufen.
 
 Start:
-    pip install PyQt5
-    python grun.py
+    python grun.py [Skript]      (Voreinstellung: ClusterSummary.py)
+
+Die grafische Oberfläche verwendet Tcl/Tk (Modul tkinter), das in den meisten
+Python-Installationen enthalten ist; unter Debian, Ubuntu und Raspberry Pi OS
+ggf. mit `sudo apt install python3-tk` nachinstallieren.
 
 
             Code generated with Claude AI, June 2026
+            Tcl/Tk version (replaces PyQt5), December 2026
 """
 
 import sys
@@ -30,26 +34,8 @@ import shlex
 from typing import Optional, List
 import subprocess
 
-from PyQt5.QtCore import Qt, QProcess
-
-from PyQt5.QtWidgets import (
-    QApplication,
-    QMainWindow,
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
-    QFormLayout,
-    QPushButton,
-    QLineEdit,
-    QComboBox,
-    QCheckBox,
-    QLabel,
-    QGroupBox,
-    QSplitter,
-    QMessageBox,
-    QFileDialog,
-    QScrollArea,
-)
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
 
 # --------------------------------------------------------------------------
 # 1) Parser-Extraktion: Skript so weit ausführen, bis parse_args() aufgerufen
@@ -112,182 +98,128 @@ def extract_parser(script_path: str) -> argparse.ArgumentParser:
 # --------------------------------------------------------------------------
 
 
-class FieldWidget:
-    """Hält Widget + Action zusammen und weiß, wie man daraus CLI-Tokens baut."""
+class Field:
+    """Hält Tk-Variable + Action zusammen und weiß, wie man daraus CLI-Tokens baut."""
 
-    def __init__(self, action: argparse.Action, widget, kind: str, row_widget=None):
+    def __init__(self, action: argparse.Action, var: tk.Variable):
         self.action = action
-        self.widget = widget
-        self.kind = kind  # 'bool' | 'choice' | 'text' | 'positional'
-        # Widget, das tatsächlich ins QFormLayout eingefügt wird. Bei einfachen
-        # Feldern identisch mit `widget`, bei kombinierten Feldern (z.B.
-        # Textfeld + "Durchsuchen..."-Button) ein umschließendes Container-Widget.
-        self.row_widget = row_widget if row_widget is not None else widget
+        self.var = var
+        self.is_flag = isinstance(var, tk.BooleanVar)
+        self.is_multi = action.nargs in ("*", "+") or isinstance(action.nargs, int) and action.nargs > 1
 
-    def primary_flag(self) -> Optional[str]:
-        if not self.action.option_strings:
-            return None
+    def name(self) -> str:
+        return "/".join(self.action.option_strings) or self.action.dest
+
+    def primary_flag(self) -> str:
         # bevorzugt die lange Form
         long_opts = [o for o in self.action.option_strings if o.startswith("--")]
         return long_opts[0] if long_opts else self.action.option_strings[0]
 
     def to_argv(self) -> List[str]:
-        is_positional = not self.action.option_strings
+        if self.is_flag:
+            return [self.primary_flag()] if self.var.get() else []
 
-        if self.kind == "bool":
-            checked = self.widget.isChecked()
-            if not checked:
-                return []
-            return [self.primary_flag()]
-
-        text = self.widget.currentText() if self.kind == "choice" else self.widget.text()
-        text = text.strip()
-
+        text = self.var.get().strip()
         if text == "":
             return []
-
-        if self.action.nargs in ("*", "+"):
-            tokens = shlex.split(text)
-        else:
-            tokens = [text]
-
-        if is_positional:
-            return tokens
-        return [self.primary_flag(), *tokens]
+        tokens = shlex.split(text) if self.is_multi else [text]
+        return [self.primary_flag(), *tokens] if self.action.option_strings else tokens
 
     def is_required_but_empty(self) -> bool:
-        required = bool(getattr(self.action, "required", False)) or not self.action.option_strings
-        if self.kind == "bool":
-            return False
-        if not required:
-            return False
-        text = self.widget.currentText() if self.kind == "choice" else self.widget.text()
-        return text.strip() == "" and self.action.default in (None, argparse.SUPPRESS)
+        return self.action.required and not self.is_flag and self.var.get().strip() == ""
 
 
-class ArgFormBuilder:
-    """Baut für einen ArgumentParser ein QFormLayout mit passenden Eingabefeldern."""
+class ArgForm(ttk.Frame):
+    """Formular mit passenden Eingabefeldern für einen ArgumentParser"""
 
-    def __init__(self, parser: argparse.ArgumentParser):
-        self.parser = parser
-        self.fields: List[FieldWidget] = []
+    def __init__(self, parent, parser: argparse.ArgumentParser, on_change):
+        super().__init__(parent, padding=8)
+        self.columnconfigure(1, weight=1)
+        self.fields: List[Field] = []
 
-    def build(self) -> QWidget:
-        container = QWidget()
-        form = QFormLayout(container)
-        form.setSpacing(8)
-
-        for action in self.parser._actions:
+        row = 0
+        for action in parser._actions:
             if isinstance(action, argparse._HelpAction):
                 continue
-            field = self._build_field(action)
-            if field is None:
-                continue
+            field = self._add_field(action, row)
+            field.var.trace_add("write", on_change)
             self.fields.append(field)
-            label_text = self._label_for(action)
-            form.addRow(label_text, field.row_widget)
-            if action.help:
-                help_lbl = QLabel(f"<i>{action.help}</i>")
-                help_lbl.setStyleSheet("color: #666; font-size: 11px;")
-                help_lbl.setWordWrap(True)
-                form.addRow("", help_lbl)
+            label = field.name() + (" *" if action.required else "") + ":"
+            ttk.Label(self, text=label).grid(row=row, column=0, sticky="e", padx=(0, 8), pady=(6, 0))
+            row += 1
+            hints = [action.help] if action.help else []
+            if field.is_multi:
+                hints.append("(mehrere Werte, leerzeichengetrennt)")
+            if hints:
+                help_lbl = ttk.Label(self, text=" ".join(hints), foreground="#666", font=("TkDefaultFont", 9, "italic"))
+                help_lbl.grid(row=row, column=1, sticky="ew")
+                # Umbruch an Breite der Eingabefelder anpassen
+                help_lbl.bind("<Configure>", lambda e: e.widget.configure(wraplength=e.width))
+                row += 1
 
-        return container
+    def _add_field(self, action: argparse.Action, row: int) -> Field:
+        grid_opts = dict(row=row, column=1, pady=(6, 0))
+        default = "" if action.default in (None, argparse.SUPPRESS) else action.default
 
-    def _label_for(self, action: argparse.Action) -> str:
-        if action.option_strings:
-            name = "/".join(action.option_strings)
-        else:
-            name = action.dest
-        required = bool(getattr(action, "required", False)) or not action.option_strings
-        suffix = " *" if required else ""
-        return f"{name}{suffix}:"
-
-    def _build_field(self, action: argparse.Action) -> Optional[FieldWidget]:
-        # store_true / store_false -> Checkbox
+        # store_true / store_false -> Checkbox, Häkchen bedeutet "Option angeben"
         if isinstance(action, (argparse._StoreTrueAction, argparse._StoreFalseAction)):
-            cb = QCheckBox()
-            cb.setChecked(bool(action.default) if isinstance(action.default, bool) else False)
-            return FieldWidget(action, cb, "bool")
+            var = tk.BooleanVar(self, value=False)
+            ttk.Checkbutton(self, variable=var).grid(sticky="w", **grid_opts)
+            return Field(action, var)
 
         # choices -> Combobox
         if action.choices:
-            combo = QComboBox()
-            combo.setEditable(False)
+            var = tk.StringVar(self, value=str(default))
             items = [str(c) for c in action.choices]
-            combo.addItems(items)
-            if action.default is not None and str(action.default) in items:
-                combo.setCurrentText(str(action.default))
-            return FieldWidget(action, combo, "choice")
+            if not action.required:
+                items.insert(0, "")  # leer: Option nicht angeben
+            box = ttk.Combobox(self, textvariable=var, values=items, state="readonly")
+            box.unbind_class("TCombobox", "<MouseWheel>")  # Mausrad soll nur blättern, nicht Werte ändern
+            box.unbind_class("TCombobox", "<Button-4>")
+            box.unbind_class("TCombobox", "<Button-5>")
+            box.grid(sticky="ew", **grid_opts)
+            return Field(action, var)
 
         # alles andere (str/int/float/Liste/positional) -> Textfeld
-        edit = QLineEdit()
-        if action.default not in (None, argparse.SUPPRESS):
-            if isinstance(action.default, (list, tuple)):
-                edit.setText(" ".join(str(x) for x in action.default))
-            else:
-                edit.setText(str(action.default))
-        placeholder_bits = []
-        if action.type is not None and hasattr(action.type, "__name__"):
-            placeholder_bits.append(action.type.__name__)
-        if action.nargs in ("*", "+"):
-            placeholder_bits.append("mehrere Werte, leerzeichengetrennt")
-        if placeholder_bits:
-            edit.setPlaceholderText(" / ".join(placeholder_bits))
-
+        if isinstance(default, (list, tuple)):
+            default = shlex.join(str(x) for x in default)
+        var = tk.StringVar(self, value=str(default))
         if self._looks_like_path(action):
-            row_widget = self._wrap_with_browse_button(edit)
-            return FieldWidget(action, edit, "text", row_widget=row_widget)
-
-        return FieldWidget(action, edit, "text")
+            box = ttk.Frame(self)
+            box.columnconfigure(0, weight=1)
+            box.grid(sticky="ew", **grid_opts)
+            ttk.Entry(box, textvariable=var).grid(row=0, column=0, sticky="ew")
+            ttk.Button(box, text="...", width=3, command=lambda: self._pick_file(var)).grid(
+                row=0, column=1, padx=(4, 0)
+            )
+        else:
+            ttk.Entry(self, textvariable=var).grid(sticky="ew", **grid_opts)
+        return Field(action, var)
 
     @staticmethod
     def _looks_like_path(action: argparse.Action) -> bool:
         """Erkennt anhand von Options-Namen, dest und Metavar, ob es sich um
         einen Datei- oder Pfad-Parameter handelt ('file' oder 'path')."""
-        candidates = list(action.option_strings) + [action.dest or "", action.metavar or ""]
+        candidates = [*action.option_strings, action.dest or "", str(action.metavar or "")]
         haystack = " ".join(candidates).lower()
         return "file" in haystack or "path" in haystack
 
-    @staticmethod
-    def _wrap_with_browse_button(edit: QLineEdit) -> QWidget:
-        """Baut ein Container-Widget mit Textfeld + 'Durchsuchen...'-Button,
-        der einen Datei-Dialog öffnet und den gewählten Pfad ins Textfeld schreibt."""
-        container = QWidget()
-        layout = QHBoxLayout(container)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(edit, 1)
-
-        browse_btn = QPushButton("...")
-        browse_btn.setFixedWidth(32)
-        browse_btn.setToolTip("Datei auswählen")
-
-        def _pick_file():
-            path, _ = QFileDialog.getOpenFileName(container, "Datei wählen", edit.text().strip())
-            if path:
-                edit.setText(path)
-
-        browse_btn.clicked.connect(_pick_file)
-        layout.addWidget(browse_btn)
-        return container
+    def _pick_file(self, var: tk.StringVar):
+        """Datei-Dialog öffnen und den gewählten Pfad ins Textfeld schreiben"""
+        path = filedialog.askopenfilename(
+            parent=self, title="Datei wählen", initialdir=os.path.dirname(var.get().strip()) or os.getcwd()
+        )
+        if path:
+            var.set(path)
 
     def build_argv(self) -> List[str]:
-        argv: List[str] = []
-        positionals: List[FieldWidget] = []
-        optionals: List[FieldWidget] = []
-        for f in self.fields:
-            (positionals if not f.action.option_strings else optionals).append(f)
-
-        missing = [f for f in self.fields if f.is_required_but_empty()]
+        missing = [f.name() for f in self.fields if f.is_required_but_empty()]
         if missing:
-            names = ", ".join(
-                "/".join(f.action.option_strings) if f.action.option_strings else f.action.dest for f in missing
-            )
-            raise ValueError(f"Pflichtfelder fehlen: {names}")
+            raise ValueError(f"Pflichtfelder fehlen: {', '.join(missing)}")
 
-        for f in positionals:
-            argv.extend(f.to_argv())
-        for f in optionals:
+        # zuerst Positionsargumente, dann Optionen
+        argv: List[str] = []
+        for f in sorted(self.fields, key=lambda f: bool(f.action.option_strings)):
             argv.extend(f.to_argv())
         return argv
 
@@ -297,148 +229,144 @@ class ArgFormBuilder:
 # --------------------------------------------------------------------------
 
 
-class MainWindow(QMainWindow):
-    def __init__(self, script):
+class MainWindow(tk.Tk):
+    def __init__(self, script: str):
         super().__init__()
-
-        self.pythonscript = script
-
-        self.setWindowTitle("argparse GUI-Runner")
-        self.resize(600, 750)
+        self.title("argparse GUI-Runner")
+        self.geometry("600x750")
+        self.minsize(400, 300)
 
         self.script_path: Optional[str] = None
-        self.parser: Optional[argparse.ArgumentParser] = None
-        self.form_builder: Optional[ArgFormBuilder] = None
-        self.process: Optional[QProcess] = None
+        self.form: Optional[ArgForm] = None
+        self.process: Optional[subprocess.Popen] = None
 
+        self.path_var = tk.StringVar(self, value=script)
+        self.preview_var = tk.StringVar(self)
+        self.status_var = tk.StringVar(self, value="Bereit.")
         self._build_ui()
+
+        if os.path.isfile(script):
+            self._load_script()
 
     # ---------------------------------------------------------------- UI --
     def _build_ui(self):
-        central = QWidget()
-        self.setCentralWidget(central)
-        outer = QVBoxLayout(central)
-
         # Datei wählen
-        top_box = QGroupBox("Zielskript")
-        top_layout = QHBoxLayout(top_box)
-        self.path_edit = QLineEdit()
-        self.path_edit.setPlaceholderText(self.pythonscript)
-        browse_btn = QPushButton("Durchsuchen...")
-        browse_btn.clicked.connect(self._browse_script)
-        load_btn = QPushButton("Laden")
-        load_btn.clicked.connect(self._load_script)
-        top_layout.addWidget(self.path_edit, 1)
-        top_layout.addWidget(browse_btn)
-        top_layout.addWidget(load_btn)
-        outer.addWidget(top_box)
+        top = ttk.LabelFrame(self, text="Zielskript", padding=6)
+        top.pack(side="top", fill="x", padx=8, pady=(8, 4))
+        entry = ttk.Entry(top, textvariable=self.path_var)
+        entry.pack(side="left", fill="x", expand=True)
+        entry.bind("<Return>", self._load_script)
+        ttk.Button(top, text="Durchsuchen...", command=self._browse_script).pack(side="left", padx=4)
+        ttk.Button(top, text="Laden", command=self._load_script).pack(side="left")
 
-        splitter = QSplitter(Qt.Vertical)
-        outer.addWidget(splitter, 1)
+        # Statuszeile und Run-Leiste (vor dem Formular, damit sie immer sichtbar bleiben)
+        ttk.Label(self, textvariable=self.status_var, padding=(8, 2)).pack(side="bottom", fill="x")
+        run = ttk.Frame(self)
+        run.pack(side="bottom", fill="x", padx=8, pady=4)
+        ttk.Label(run, text="Befehl:").pack(side="left")
+        self.quit_btn = ttk.Button(run, text="Beenden", command=self.destroy)
+        self.quit_btn.pack(side="right")
+        self.run_btn = ttk.Button(run, text="▶ Ausführen", command=self._run_script, state="disabled")
+        self.run_btn.pack(side="right", padx=4)
+        self.cmd_preview = ttk.Entry(run, textvariable=self.preview_var, state="readonly")
+        self.cmd_preview.pack(side="left", fill="x", expand=True, padx=4)
 
         # Formularbereich (scrollbar)
-        self.form_scroll = QScrollArea()
-        self.form_scroll.setWidgetResizable(True)
-        self.form_placeholder = QLabel(
-            "Noch kein Skript geladen.\nWähle eine .py-Datei mit argparse und klicke auf 'Laden'."
-        )
-        self.form_placeholder.setAlignment(Qt.AlignCenter)
-        self.form_placeholder.setStyleSheet("color: #888; padding: 30px;")
-        self.form_scroll.setWidget(self.form_placeholder)
-        splitter.addWidget(self.form_scroll)
+        middle = ttk.Frame(self)
+        middle.pack(side="top", fill="both", expand=True, padx=8, pady=4)
+        self.canvas = tk.Canvas(middle, highlightthickness=0, background=ttk.Style(self).lookup("TFrame", "background"))
+        vscroll = ttk.Scrollbar(middle, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=vscroll.set)
+        vscroll.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.form_id = self.canvas.create_window((0, 0), anchor="nw")
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.form_id, width=e.width))
+        self.bind_all("<MouseWheel>", lambda e: self._scroll(-1 if e.delta > 0 else 1))  # Windows, macOS
+        self.bind_all("<Button-4>", lambda e: self._scroll(-1))  # Linux
+        self.bind_all("<Button-5>", lambda e: self._scroll(1))
 
-        # Run-Leiste
-        run_box = QWidget()
-        run_layout = QHBoxLayout(run_box)
-        self.cmd_preview = QLineEdit()
-        self.cmd_preview.setReadOnly(True)
-        self.cmd_preview.setPlaceholderText("Befehlsvorschau erscheint hier")
-        self.run_btn = QPushButton("▶ Ausführen")
-        self.run_btn.clicked.connect(self._run_script)
-        self.run_btn.setEnabled(False)
-        self.quit_btn = QPushButton("⏻ Beenden")
-        self.quit_btn.clicked.connect(self._quit_app)
-        run_layout.addWidget(QLabel("Befehl:"))
-        run_layout.addWidget(self.cmd_preview, 1)
-        run_layout.addWidget(self.run_btn)
-        run_layout.addWidget(self.quit_btn)
-        outer.addWidget(run_box)
+        hint = "Noch kein Skript geladen.\nWähle eine .py-Datei mit argparse und klicke auf 'Laden'."
+        self._show_in_canvas(ttk.Label(self.canvas, text=hint, foreground="#888", padding=30, justify="center"))
 
-        self.statusBar().showMessage("Bereit.")
+    def _show_in_canvas(self, widget: tk.Widget):
+        """Inhalt des Formularbereichs ersetzen"""
+        old = self.canvas.itemcget(self.form_id, "window")
+        self.canvas.itemconfigure(self.form_id, window=widget)
+        if old:
+            self.nametowidget(old).destroy()
+        widget.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")), add="+")
+        self.canvas.yview_moveto(0.0)
+
+    def _scroll(self, step: int):
+        if self.canvas.yview() != (0.0, 1.0):  # nur, wenn nicht alles sichtbar ist
+            self.canvas.yview_scroll(step, "units")
 
     # ----------------------------------------------------------- Laden ----
     def _browse_script(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Python-Skript wählen", "", "Python-Dateien (*.py)")
+        path = filedialog.askopenfilename(
+            parent=self, title="Python-Skript wählen", filetypes=[("Python-Dateien", "*.py")], initialdir=os.getcwd()
+        )
         if path:
-            self.path_edit.setText(path)
+            self.path_var.set(path)
+            self._load_script()
 
-    def _load_script(self):
-        path = self.path_edit.text().strip()
-        if not path or not os.path.isfile(path):
-            # set default path
-            path = self.pythonscript
-        #            QMessageBox.warning(self, "Fehler", "Bitte einen gültigen Skriptpfad angeben.")
-        #            return
+    def _load_script(self, _event=None):
+        path = self.path_var.get().strip()
+        if not os.path.isfile(path):
+            messagebox.showwarning("Fehler", f"Skript nicht gefunden: {path}", parent=self)
+            return
         try:
             parser = extract_parser(path)
         except Exception as e:
-            QMessageBox.critical(self, "Parser konnte nicht extrahiert werden", str(e))
+            messagebox.showerror("Parser konnte nicht extrahiert werden", str(e), parent=self)
             return
 
         self.script_path = path
-        self.parser = parser
-        self.form_builder = ArgFormBuilder(parser)
-        form_widget = self.form_builder.build()
-
-        # Live-Vorschau bei jeder Änderung aktualisieren
-        for f in self.form_builder.fields:
-            w = f.widget
-            if isinstance(w, QCheckBox):
-                w.stateChanged.connect(self._update_preview)
-            elif isinstance(w, QComboBox):
-                w.currentTextChanged.connect(self._update_preview)
-            elif isinstance(w, QLineEdit):
-                w.textChanged.connect(self._update_preview)
-
-        self.form_scroll.setWidget(form_widget)
-        self.run_btn.setEnabled(True)
-        self.statusBar().showMessage(
-            f"Geladen: {os.path.basename(path)} ({len(self.form_builder.fields)} Argument(e) gefunden)", 5000
-        )
+        self.form = ArgForm(self.canvas, parser, on_change=self._update_preview)
+        self._show_in_canvas(self.form)
+        if self.process is None:
+            self.run_btn.configure(state="normal")
+        self.status_var.set(f"Geladen: {os.path.basename(path)} ({len(self.form.fields)} Argument(e) gefunden)")
         self._update_preview()
 
     # ------------------------------------------------------- Vorschau ----
+    def _command(self) -> List[str]:
+        return [sys.executable, self.script_path, *self.form.build_argv()]
+
     def _update_preview(self, *_):
-        if not self.form_builder:
-            return
+        """Befehlsvorschau bei jeder Änderung aktualisieren"""
         try:
-            argv = self.form_builder.build_argv()
-            self.cmd_preview.setStyleSheet("")
+            self.preview_var.set(shlex.join(self._command()))
+            self.cmd_preview.configure(foreground="")
         except ValueError as e:
-            self.cmd_preview.setText(str(e))
-            self.cmd_preview.setStyleSheet("color: #b00;")
-            return
-        cmd = [sys.executable, self.script_path, *argv]
-        self.cmd_preview.setText(" ".join(shlex.quote(c) for c in cmd))
+            self.preview_var.set(str(e))
+            self.cmd_preview.configure(foreground="#b00")
 
     # --------------------------------------------------------- Ausführen ----
-    def _quit_app(self):
-        self.close()
-
     def _run_script(self):
-        if not self.form_builder or not self.script_path:
-            return
         try:
-            argv = self.form_builder.build_argv()
+            cmd = self._command()
         except ValueError as e:
-            QMessageBox.warning(self, "Pflichtfelder fehlen", str(e))
+            messagebox.showwarning("Eingabe unvollständig", str(e), parent=self)
             return
 
-        cmd = ["python3", self.script_path]
-        arg_lst = cmd + argv
-        cmd_str = " ".join(shlex.quote(a) for a in arg_lst)
-        print("Starte ", cmd_str)
-        self.proc = subprocess.run(arg_lst)
+        print("Starte ", shlex.join(cmd), flush=True)
+        self.process = subprocess.Popen(cmd)
+        self.run_btn.configure(state="disabled")
+        self.status_var.set(f"{os.path.basename(self.script_path)} läuft ...")
+        self.after(200, self._check_process)
+
+    def _check_process(self):
+        """auf Ende des Skripts warten, ohne das Fenster zu blockieren"""
+        code = self.process.poll()
+        if code is None:
+            self.after(200, self._check_process)
+            return
+        self.process = None
+        self.run_btn.configure(state="normal")
+        self.status_var.set(
+            "Skript beendet." if code == 0 else f"Skript mit Fehlercode {code} beendet, siehe Terminal."
+        )
 
 
 def main():
@@ -449,10 +377,7 @@ def main():
         script = default_script
 
     print(f" script {sys.argv[0]}: wrapping {script} with GUI ...")
-    app = QApplication(sys.argv)
-    win = MainWindow(script)
-    win.show()
-    sys.exit(app.exec_())
+    MainWindow(script).mainloop()
 
 
 if __name__ == "__main__":  # --------------------------------------

@@ -885,7 +885,7 @@ Analysecode.
 
 - **Datensätze** als Beispiele für die *Jupyter*-Notebook-Analyse im Unterverzeichnis `data/`:
 
-    - BlackForestStone.yml.gz *# Daten, aufgenommen mit einem schwach-aktiven Stein (Uranerz) aus dem Schwarzwald*
+    - BlackForestStone.yml.gz *# Daten, aufgenommen mit einem schwach-aktiven Stein (Uranerz) aus dem Schwarzwald, im Paketverzeichnis `mpixdaq/data/`*
     - BlackForestStone.csv.gz *# Eigenschaften der Cluster des Schwarzwaldsteins*
     - BlackForestStone_clusters.yml.gz *# Cluster-Eigenschaften und Pixeldaten des Schwarzwaldsteins*
     - gammaRadiation_clusters.yml.gz *# Schwarzwaldstein, abgeschirmt mit 3 mm Aluminium*
@@ -910,6 +910,27 @@ Das Notebook behandelt folgende Themen:
 8. Raten und Energien von α-, β-, γ-Strahlung
 9. Zugriff auf und detaillierte Analyse von Pixeldaten
 10. Landau-Verteilung der Pixelenergien entlang von β-Spuren
+
+
+## Clusteranalyse mit dem Skript *ClusterSummary.py*
+
+Das *Python*-Programm *ClusterSummary.py* bietet einen schnellen Überblick 
+über aufgezeichnete Daten. Eingabedateien können Cluster mit ihren Merkmalen 
+enthalten (*.yml* oder *.csv*, geschrieben von *mPIXdaq*) oder nur Pixel-Frames 
+(*.yml*, *.clog*, *.txt*, *.pmf*, *.npy* oder *.npz*); im letzteren Fall werden 
+zunächst die Cluster und ihre Merkmale bestimmt. Bei Formaten ohne Metadaten 
+muss die Belichtungszeit pro Frame mit der Option `-a` angegeben werden, damit 
+die mittleren Raten korrekt berechnet werden. Die Option `-w` schreibt die 
+Cluster-Merkmale in eine *.csv*-Datei; dies ist besonders nützlich für 
+Lernende, die die Klassifizierung von Strahlungsarten anhand grundlegender 
+Merkmale von Pixel-Clustern verstehen und untersuchen möchten. 
+
+Anhand voreingestellter Auswahlkriterien für die Cluster-Merkmale werden die 
+Cluster als ɑ-, β- oder γ-Signaturen klassifiziert:
+
+ - ɑ: runde Clusterform und Energieverteilung mit ausgeprägtem Maximum, hohe Ionisation pro Pixel
+ - β: Form nicht rund, geringe Ionisation pro Pixel, mindestens 5 Pixel
+ - γ: nicht (ɑ oder β)
 
 
 ## Praktische Hinweise zum experimentellen Aufbau

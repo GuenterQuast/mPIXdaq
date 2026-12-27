@@ -816,7 +816,7 @@ examples to try out and further develop analysis code.
 
 - **Data sets** as examples for the *Jupyter* notebook analysis in subdirectory `data/`:
 
-    - BlackForestStone.yml.gz *# data recorded with a low-activity stone (Uranium ore) from the Black Forest*
+    - BlackForestStone.yml.gz *# data recorded with a low-activity stone (Uranium ore) from the Black Forest, in package directory `mpixdaq/data/`*
     - BlackForestStone.csv.gz *# properties of clusters from the Black-Forest stone*
     - BlackForestStone_clusters.yml.gz *# cluster properties and pixel data from Black-Forest stone*
     - gammaRadiation_clusters.yml.gz *# Black-Forest stone shielded with 3mm Aluminium*
@@ -841,6 +841,26 @@ The notebook covers the following topics:
 9. Access to and detailed analysis of pixel data
 10. Landau distribution of pixel energies along β 
 
+## Cluster analysis in Script *ClusterSummary.py*
+
+The *Python* program *Clustersummary.py" provides a quick overview of 
+recorded data. Input files may contain clusters with their features 
+(.yml or .csv written by mPIXdaq) or only pixel frames 
+(.yml, .clog, .txt, .pmf, .npy or .npz); in the latter case, clusters 
+and their features are determined first. For formats without meta data, 
+the exposure time per frame must be specified with option `-a` to ensure
+correct calculation of average rates. Option `-w` writes the cluster 
+features to a .csv file; this is particularly useful for students 
+wanting to understand and study the classification of radiation types
+from basic features of pixel clusters. 
+
+Default cuts on cluster features are used to classify clusters as ɑ, β or γ signatures:
+
+ - ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
+ - β: shape is not round, low ionization per pixel, at least 5 pixels
+ - γ: not (ɑ or β)
+
+
 ## Practical Notes on the Experimental Setup
 
 The *miniPIX* is a very sensitive device. The thin foil in front of the sensor must not be touched. In addition, light can penetrate through the thin foil and lead to strong noise. 
@@ -851,7 +871,7 @@ of a student lab and to ensure stable operation for long-term measurements.
 
 The image below shows the setup used in physics lab courses at KIT.
 
-![Experimenal set-up at KIT](images/miniPIX-setup.png)
+![Experimental set-up at KIT](images/miniPIX-setup.png)
 
 A 3D-printed, sliding cover protects the sensor from light and contact. When α-radiation is to be measured, the cover is shifted so that the opening — covered with a fly screen — exposes the sensor, while still protecting it from accidental contact.
 A Peltier element attached to the back of the sensor with a thermally conductive adhesive is connected to an internally ventilated heat sink with a fan. The power supply for the Peltier element, 0.8–1.2 A at approximately 2 V supply voltage, is provided by an adjustable DC-DC converter.

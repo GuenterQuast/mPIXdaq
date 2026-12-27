@@ -56,7 +56,7 @@
 
 ## towards [1.2.1]
   - fixed orientation angle of clusters: 0 = along x-axis, pi/2 = along y-axis
-  - live display: single pixels are now counted and histogrammed individually, not as sum per frame
+  - live display: single pixels are now counted and histogrammed individually
   - live display: definition of alphas now identical to clusterReader
   - input from .clog, .txt, .pmf and .npy: exposure time per frame is taken from option -a
     and used for time stamps; empty frames and the last frame in .clog files are no longer lost
@@ -66,6 +66,19 @@
   - clusterReader uses the safe yaml loader
   - Intel Macs: clear message instead of loading Linux libraries
   - added missing dependency pandas and tests (run with: python -m pytest)
-  - paused mode now keeps graphis window active, also if not in foreground
-  - unique color codes for aplpha (red), beta (blue) and gamma (yellow)
+  - paused mode now keeps graphdis window active, also if not in foreground
+  - unique color codes for alpha (red), beta (blue) and gamma (yellow)
+  - config file read from factory 
+  - class frameAnalyzer moved to new module analysis.py (import from mpixdaq.mpixdaq still works)
+  - faster search for clusters in frames, results unchanged
+  - new module fileio.py with common access to input files for runDAQ and frameReader
+  - option -r now also accepts .npz and .yaml, files with clusters may also be .yaml or .zip
+  - selection of alpha, beta, gamma and muon signatures now defined only once, in function analysis.classify();
+    live display: beta and gamma counts now agree with clusterReader (gamma: up to 4 pixels instead of single
+    pixels only), clusters not belonging to any class are shown as "other"
+  - clean-up: removed duplicate files (example data BlackForestStone.yml.gz now only in mpixdaq/data/, libminipix.so
+    for arm64), added .gitignore
+  - analysis/grun.py now uses Tcl/Tk, PyQt5 is no longer required
+  - option -r also finds example data provided with the package, e.g. -r data/BlackForestStone.yml.gz
+  - ending mPIXdaq proceeds trough paused mode to keep graphics window active 
   

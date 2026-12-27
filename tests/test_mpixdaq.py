@@ -18,7 +18,9 @@ import pytest
 import yaml
 
 from mpixdaq import mpixdaq as mp
-from mpixdaq.mpixhelpers import clusterReader, fileDecoders
+from mpixdaq.analysis import classify
+from mpixdaq.fileio import fileDecoders, frameFile
+from mpixdaq.mpixhelpers import clusterReader, frameReader
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,12 +62,12 @@ r = mpixdaq.runDAQ()
 try:
     r()
 finally:
-    print("ENTRIES", *[int(n) for n in r.mpixvis.cl_hist.stat()[1]])
+    print("ENTRIES", *[int(n) for n in r.mpixvis.n_classified])
 """
 
 
 def run(cwd, *args):
-    """play back file, return number of (beta, alpha, single) entries in live histogram"""
+    """play back file, return number of (beta, alpha, gamma, other) clusters in live display"""
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     cmd = [sys.executable, "-c", RUNNER, "--no-kbdControl", "-o1", *map(str, args)]
     p = subprocess.run(cmd, cwd=cwd, env=env, input="\n\n", capture_output=True, text=True, timeout=100)
@@ -87,13 +89,15 @@ def test_summary(frames):
     assert s[0] == 0 and sorted(s[6]) == [30, 40]
 
 
-@pytest.mark.parametrize("ext", [".clog", ".npy", ".npy.gz", ".clog.zip"])
+@pytest.mark.parametrize("ext", [".clog", ".npy", ".npz", ".npy.gz", ".clog.zip"])
 def test_playback_without_metadata(tmp_path, frames, ext):
     import gzip
 
     inp = tmp_path / ("in" + ext)
     if "clog" in ext:
         write_clog(tmp_path / "in.clog", frames)
+    elif ext == ".npz":
+        np.savez(inp, frames)
     else:
         np.save(tmp_path / "in.npy", frames)
     if ext.endswith(".zip"):
@@ -103,7 +107,7 @@ def test_playback_without_metadata(tmp_path, frames, ext):
     elif ext.endswith(".gz"):
         inp.write_bytes(gzip.compress((tmp_path / "in.npy").read_bytes()))
 
-    assert run(tmp_path, "-r", inp, "-a", 0.25, "-w", "out.yml") == [2, 1, 3]
+    assert run(tmp_path, "-r", inp, "-a", 0.25, "-w", "out.yml") == [2, 1, 3, 0]
     with open(tmp_path / "out.yml") as f:
         data = yaml.load(f, Loader=yaml.CSafeLoader)["cluster_data"]
     assert sorted({c[0][0] for c in data}) == [0.0, 0.25, 0.5, 0.75, 1.0]
@@ -111,16 +115,33 @@ def test_playback_without_metadata(tmp_path, frames, ext):
     reader = clusterReader(str(tmp_path / "out.yml"))
     reader()
     assert reader.n_frames == 5 and reader.T_alive == 1.25 and reader.N_alpha == 1
+    # direct analysis of input file must give the same clusters
+    direct = frameReader(str(inp), acq_time=0.25)
+    direct()
+    assert direct.n_frames == 5 and direct.T_alive == 1.25
+    assert direct.df["pixels"].tolist() == reader.df["pixels"].tolist()
+    columns = mp.frameAnalyzer.keys
+    assert np.array_equal(direct.df[columns].to_numpy(float), reader.df[columns].to_numpy(float))
     # replay of cluster file reproduces original frames
     with open(tmp_path / "out.yml") as f:
         replay = list(fileDecoders.mPIXdaq_yml(f)[1])
     assert [len(f) for f in replay] == [(f > 0).sum() for f in frames]
 
 
+@pytest.mark.parametrize("name", ["c.xyz", "c", "c.npz", "c.yml"])
+def test_invalid_input(tmp_path, name):
+    if name == "c.npz":  # ambiguous contents
+        np.savez(tmp_path / name, a=np.zeros((2, 256, 256)), b=np.zeros((2, 256, 256)))
+    else:
+        (tmp_path / name).write_text("x: 1\n")
+    with pytest.raises(SystemExit):
+        frameFile(str(tmp_path / name))
+
+
 def test_npy_output_and_mask(tmp_path, frames):
     np.save(tmp_path / "in.npy", frames)
     np.savetxt(tmp_path / "bad.txt", [100 * 256 + x for x in range(50, 70)], fmt="%d")
-    assert run(tmp_path, "-r", "in.npy", "-b", "bad.txt", "-f", "raw.npy") == [1, 1, 3]
+    assert run(tmp_path, "-r", "in.npy", "-b", "bad.txt", "-f", "raw.npy") == [1, 1, 3, 0]
     (out,) = tmp_path.glob("raw_*.npy")
     expected = frames.copy()
     expected[:, 100, 50:70] = -1  # masked pixels are marked by -1
@@ -134,8 +155,8 @@ def test_advacam_txt(tmp_path):
 
 
 def test_live_counts_agree_with_reader(tmp_path):
-    """identical selection of alphas in live display and clusterReader for recorded data"""
-    src, n = ROOT / "data" / "BlackForestStone.yml.gz", 0
+    """identical classification in live display and clusterReader for recorded data"""
+    src, n = ROOT / "mpixdaq" / "data" / "BlackForestStone.yml.gz", 0
     import gzip
 
     with gzip.open(src, "rt") as f, open(tmp_path / "s.yml", "w") as out:
@@ -144,11 +165,24 @@ def test_live_counts_agree_with_reader(tmp_path):
             n += line.startswith("  - ") or line.startswith("- ")
             if n == 40 and line == "\n":
                 break
-    _beta, alpha, single = run(tmp_path, "-r", "s.yml", "-w", "c.yml")
+    beta, alpha, gamma, other = run(tmp_path, "-r", "s.yml", "-w", "c.yml")
     reader = clusterReader(str(tmp_path / "c.yml"))
     reader()
-    assert alpha == reader.N_alpha
-    assert single == (reader.df["n_pix"] == 1).sum()
+    assert (alpha, beta, gamma) == (reader.N_alpha, reader.N_beta, reader.N_gamma)
+    assert alpha + beta + gamma + other == reader.n_clusters
+
+
+def test_classify():
+    """alpha, beta, muon, gamma, single pixel, small and large clusters with high ionization"""
+    n_pix = np.array([30, 5, 40, 4, 1, 1, 10])
+    circ = np.array([0.9, 0.1, 0.0, 0.1, 0.0, 0.0, 0.1])
+    flat = np.array([0.2, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0])
+    e_mx = np.array([800, 90, 60, 90, 30, 400, 400])
+    s = classify(n_pix, circ, flat, e_mx, straightness=np.array([0.2, 0.8, 1.0, 0.5, 0, 0, 0.8]))
+    assert np.flatnonzero(s["alpha"]).tolist() == [0]
+    assert np.flatnonzero(s["beta"]).tolist() == [1, 2]
+    assert np.flatnonzero(s["gamma"]).tolist() == [3, 4]
+    assert np.flatnonzero(s["muon"]).tolist() == [2]
 
 
 def test_yaml_is_safe(tmp_path):

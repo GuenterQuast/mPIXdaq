@@ -340,8 +340,8 @@ die Option *--readfile* eingelesen werden, wodurch Sie dann die Clusteranalyse
 *mPIXdaq* implementiert sind. 
 Falls Ihr miniPIX-Gerät unter rauschenden Pixeln leidet, kann mit der 
 Option *--badpixel* eine Bad-Pixel-Karte angegeben werden.
-Beachten Sie, dass die Belichtungszeit nicht aus *.clog*-, *.txt*-, *.pmf*- 
-und *.npy*-Dateien übernommen wird; geben Sie sie mit der Option `-a` an, z. B. 
+Beachten Sie, dass die Belichtungszeit nicht aus *.clog*-, *.txt*-, *.pmf*-, 
+*.npy*- und *.npz*-Dateien übernommen wird; geben Sie sie mit der Option `-a` an, z. B. 
 `run_mPIXdaq.py -r daten.clog -a 0.025 -w clusters.yml`, damit Zeitstempel 
 und Raten stimmen.
 
@@ -530,15 +530,19 @@ Ausgangspunkt für die Datenanalyse durch Studierende gedacht.
 Das *Python*-Programm **ClusterSummary.py** im Unterverzeichnis `/analysis` 
 liest mit *mPIXdaq* geschriebene Clusterdaten ein, bietet einen Überblick 
 über Daten und Metadaten und zählt α-, β-, γ- und µ-Signaturen anhand 
-vordefinierter Auswahlkriterien für die oben erläuterten Cluster-Merkmale.  
+vordefinierter Auswahlkriterien für die oben erläuterten Cluster-Merkmale. 
+Das Programm nutzt die Funktionalität der Klasse *frameReader()* und ihrer 
+Basisklasse *clusterReader()* aus dem Paket *mpixdaq.mpixhelpers*. Dort sind 
+die Formate, Auswahlkriterien und Methoden beschrieben. 
 Die erforderlichen Parameter lassen sich bequem über die grafische Oberfläche 
 **grun.py** einstellen, die die Argumentliste eines *Python*-Programms 
 einliest und eine interaktive Parametereinstellung vor der Ausführung des 
 Skripts ermöglicht. 
 
-Ein **Analysebeispiel** anhand von Daten, die aus einer Luftprobe aus 
-einem Kellerraum gewonnen wurden, ist in der folgenden Ausgabe und Abbildung 
-dargestellt. 
+Ein **Analysebeispiel** ist in der folgenden Ausgabe und Abbildung dargestellt. 
+Die Daten wurden über zwei Stunden an einer Luftprobe aufgenommen, die in einem 
+Kellerraum mit einem Staubsauger auf einem Papiertuch gesammelt wurde.
+
 
     *==* Contents of file ../data/Radon_clusters.yml.gz
       Data written on Sun Apr 12 23:36:34 2026  with device  EduMiniPIX TSWB sn: 2987
@@ -595,9 +599,16 @@ Die Komponenten, Klassen und Skripte des Pakets sind:
   - Klassen: 
     - `mpixControl`
     - `miniPIXdaq`
-    - `frameAnalyzer`
     - `mpixGraphs` 
     - `runDAQ`
+
+- `analysis` Analyse der Pixel-Frames, unabhängig von Gerät und Grafik
+    - Klasse `frameAnalyzer`
+    - Funktion `classify` mit der Auswahl von ɑ-, β-, γ- und µ-Signaturen für Live-Anzeige und Offline-Analyse
+
+- `fileio` Zugriff auf Eingabedateien aller unterstützten Formate, auch komprimiert (.gz oder .zip)
+    - Klasse `frameFile` zum Einlesen von Pixel-Frames, verwendet von `runDAQ` und `frameReader`
+    - Klasse `fileDecoders` zur Dekodierung der Formate mPIXdaq .yml sowie Advacam .txt, .pmf und .clog
 
 - `mplhelpers`  grafische Oberfläche zur Steuerung von *mPIXdaq* mit matplotlib
 
@@ -607,7 +618,6 @@ Die Komponenten, Klassen und Skripte des Pakets sind:
 
 - `mpixhelers` zur Dekodierung unterstützter Dateiformate und zum Plotten von Clusterdaten
 
-    - Klasse fileDecoders zur Dekodierung verschiedener Eingabedateiformate: mPIXdaq .npy und .yml sowie Advacam .txt und .clog
     - Klasse clusterReader() zum Einlesen (und Analysieren) von mit mPIXdaq geschriebenen Pixelclustern
     - Funktion plot_cluster() zum Plotten der Energiekarte eines Pixelclusters
     - Klasse shmManager zur Verwaltung gemeinsam genutzter Speicherblöcke ("shared memory")
@@ -642,7 +652,7 @@ Die Komponenten, Klassen und Skripte des Pakets sind:
 - Unterverzeichnis `data/` enthält einige kleine Datensätze als Beispiele für das *Jupyter*-Notebook
 
     - BlackForestStone.yml.gz *# mit einem schwach aktiven Stein
-               (Uranerz) aus dem Schwarzwald aufgezeichnete Daten*
+               (Uranerz) aus dem Schwarzwald aufgezeichnete Daten, im Paketverzeichnis `mpixdaq/data/`*
     - BlackForestStone.csv.gz *# Clustereigenschaften des Steins aus dem Schwarzwald*
     - BlackForestStone_clusters.yml.gz *# Cluster- und Pixeldaten des Steins
                aus dem Schwarzwald*
@@ -691,33 +701,6 @@ class miniPIXdaq:
     """
 ```
 
-```
-class frameAnalyzer:
-    """Analyze frame data and produce a list of cluster objects,
-
-    Args:  2d frame data, as obtained from miniPIXdaq.__call__()
-
-    Output:
-
-      pixel_clusters: a list of tuples of format
-        (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) 
-      with cluster properties
-
-    Helper functions to store analysis results are included as static methods
-
-    Another static method, cluster_summary() is particularly useful for on-line
-    monitoring of incoming data and provides a summary of the properties
-    of clusters in a pixel frame, returning
-      - n_clusters: number of multi-pixel clusters
-      - n_cpixels: number of pixels per cluster
-      - circularity: circularity per cluster (ranging from 0. for linear, 1. for
-        circular)
-      - flatness:  ratio of maximum variances of pixel and energy distributions
-        in clusters
-      - cluster_energies: energy per cluster
-      - single_energies: energies in single pixels
-```
-
 ``` 
  class mpixGraphs:
   """Display of miniPIX frames and histograms for low-rate scenarios,
@@ -755,14 +738,68 @@ der verschiedenen, bereits oben beschriebenen Optionen.
     """
 ```
 
-#### mpixhelpers.py  
+#### analysis.py
+
+```
+class frameAnalyzer:
+    """Analyze frame data and produce a list of cluster objects,
+
+    Args:
+      - npx_x: number of pixels per row of the sensor (256)
+
+    Input to __call__():  2d frame data, as obtained from miniPIXdaq.__call__()
+
+    Output:
+
+      pixel_clusters: a list of tuples of format
+        (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) 
+      with cluster properties
+
+    Helper functions to store analysis results are included as static methods
+
+    Another static method, cluster_summary() is particularly useful for on-line
+    monitoring of incoming data and provides a summary of the properties
+    of clusters in a pixel frame, returning
+      - n_clusters: number of multi-pixel clusters
+      - n_cpixels: number of pixels per cluster
+      - circularity: circularity per cluster (ranging from 0. for linear, 1. for
+        circular)
+      - flatness:  ratio of maximum variances of pixel and energy distributions
+        in clusters
+      - cluster_energies: energy per cluster
+      - single_energies: energies in single pixels
+```
+
+#### fileio.py
+
+```
+class frameFile:
+    """Read pixel frames from file, an iterator over 2d frames with pixel energies in keV
+
+    Supported formats, optionally compressed (.gz or .zip):
+
+      - .yml or .yaml written by mPIXdaq; if the file contains clusters, frames are composed from these
+      - .clog, .txt or .pmf written by the Advacam Pixet program
+      - .npy or .npz with 2d frames, i.e. an array of shape (n_frames, 256, 256)
+
+    Args:
+      - filename: name of input file
+
+    Data members:
+      - meta: dictionary with meta data (meta_data, deviceInfo, badPixels); only contained
+        in files in yaml format, empty for all others
+      - npx: number of pixels per row
+    """
+```
 
 ```
 class fileDecoders:
     """Collection of decoders for various input file formats
-    supports mPIXdaq .npy and .yml and Advacam .txt and .clog
-     """
+    supports mPIXdaq .yml and Advacam .txt, .pmf and .clog
+    """
 ```
+
+#### mpixhelpers.py  
 
 ```
 class readClusters:

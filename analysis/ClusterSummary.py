@@ -1,43 +1,31 @@
 #!/usr/bin/env python
-"""Read cluster data written with mPIXdaq, print meta data and statistics
+"""Read cluster or frame data, print meta data and statistics
+
+Input files may contain clusters with their features (.yml or .csv written by mPIXdaq) or
+only pixel frames (.yml, .clog, .txt, .pmf, .npy or .npz); in the latter case, clusters and
+their features are determined first. For formats without meta data, the exposure time per
+frame must be specified with option -a. Option -w writes the cluster features to a .csv file.
 
 Default cuts on cluster features are used to classify clusters as  ɑ, β or γ signatures.
 
   ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
-  β: shape is not round, low ionization per pixel, >5 pixels
+  β: shape is not round, low ionization per pixel, >4 pixels
   γ: not (ɑ or β)
 
-Methods of class clusterReader() from package mpixdaq.mpixhelpers:
-
-   * __init__(): instantiate class clusterReader and - optionally - set input file name
-   * set_cuts(): set cut values
-
-      - small_cut: separate small and large clusters
-      - circularity_cut: round topology
-      - flatness_cut: flat energy distribution
-      - emean_cut: energy loss per pixel (only used if emx not in feature list)
-      - emx_cut: maximum pixel energy
-      - no_saturation:  ignore clusters with saturated pixels
-
-   * parse_args():  read command line arguments if used interactively
-   * read_data(): load data in yaml formt in pandas data frame
-   * set_selection_masks(): define boolean masks to select ɑ, β and γ
-   * get_statistics(): count signatures and provide parameters of energy distributions
-   * plot(): plot energy distributions of ɑ, β and γ
-   * __call__(): execute read_data(), set_selection_masks() and get_statistics()
-
+All functionality is provided by class frameReader() and its base class clusterReader()
+from package mpixdaq.mpixhelpers; see there for a description of formats, cuts and methods.
 """
 
-from mpixdaq.mpixhelpers import clusterReader
+from mpixdaq.mpixhelpers import frameReader
 import matplotlib.pyplot as plt
 
 if __name__ == "__main__":  # ------------------------------------------------------------------------
-    # instantiate cluster file reader
-    reader = clusterReader()
+    # instantiate file reader
+    reader = frameReader()
     # parse command line arguments
     reader.parse_args()
-    print(" .... importing yaml, be patient ...", flush=True)
-    # read data, set selection masks, collect and print statistics
+    print(" .... reading data, be patient ...", flush=True)
+    # read data, set selection masks, collect and print statistics, write .csv file if requested
     reader()
     # plot energy distributions
     fig = reader.plot()
