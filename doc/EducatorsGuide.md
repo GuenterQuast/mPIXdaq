@@ -858,7 +858,7 @@ Default cuts on cluster features are used to classify clusters as ɑ, β or γ s
 
  - ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
  - β: shape is not round, low ionization per pixel, at least 5 pixels
- - γ: not (ɑ or β)
+ - γ: low ionization per pixel, at most 4 pixels
 
 
 ## Practical Notes on the Experimental Setup

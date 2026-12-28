@@ -930,7 +930,7 @@ Cluster als ɑ-, β- oder γ-Signaturen klassifiziert:
 
  - ɑ: runde Clusterform und Energieverteilung mit ausgeprägtem Maximum, hohe Ionisation pro Pixel
  - β: Form nicht rund, geringe Ionisation pro Pixel, mindestens 5 Pixel
- - γ: nicht (ɑ oder β)
+ - γ: geringe Ionisation pro Pixel, höchstens 4 Pixel
 
 
 ## Praktische Hinweise zum experimentellen Aufbau

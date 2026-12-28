@@ -10,7 +10,7 @@ Default cuts on cluster features are used to classify clusters as  ɑ, β or γ 
 
   ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
   β: shape is not round, low ionization per pixel, >4 pixels
-  γ: not (ɑ or β)
+  γ: low ionization per pixel, at most 4 pixels
 
 All functionality is provided by class frameReader() and its base class clusterReader()
 from package mpixdaq.mpixhelpers; see there for a description of formats, cuts and methods.

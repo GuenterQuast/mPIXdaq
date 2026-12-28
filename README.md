@@ -369,7 +369,7 @@ typical directory is:
 ```
 Note that the device-dependent *xml*-file for the hardware configuration must
 also be supplied. The *mPIX* package expects it to be found in the
-directory `\var\tmp\mPIX\factory` (or `C:\tmp\mPIX\factory` on windows systems).
+directory `/var/tmp/mPIX/factory` (or `C:\tmp\mPIX\factory` on windows systems).
 If more than one device is in use, the hardware configuration files for
 all devices may be stored in this directory and will be automatically detected.
 Note that without such an individual hardware configuration file the *miniPIX* 
@@ -536,7 +536,7 @@ is shown in the output and figure below.
          circularity > 0.5
          emx_cut > 400.0 keV
       β: size > 4 and not ɑ
-      γ: not(ɑ or β)
+      γ: size <= 4 and emx_cut <= 400.0 keV
 
     *==* ɑ, β, γ Statistics:
                  	         ɑ  	         β  	         γ 
@@ -777,8 +777,8 @@ class readClusters:
     Default cuts on cluster features are used to classify clusters as ɑ, β or γ signatures.
 
       ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
-      β: shape is not round, low ionization per pixel, >5 pixels
-      γ: not (ɑ or β)
+      β: shape is not round, low ionization per pixel, >4 pixels
+      γ: low ionization per pixel, at most 4 pixels
 
     Methods:
 

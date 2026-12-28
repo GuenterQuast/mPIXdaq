@@ -89,7 +89,7 @@ class clusterReader:
 
       ɑ: round cluster shape and peaking energy distribution, high ionization per pixel
       β: shape is not round, low ionization per pixel, >4 pixels
-      γ: not (ɑ or β)
+      γ: low ionization per pixel, at most 4 pixels
 
     Methods:
 
@@ -363,11 +363,12 @@ class clusterReader:
         print(f"  ɑ: flatness < {self.flatness_cut}")
         print(f"     circularity > {self.circularity_cut}")
         if 'e_mx' in self.df.keys():
-            print(f"     emx_cut > {self.emx_cut} keV")
+            e_cut = "emx_cut", self.emx_cut
         else:
-            print(f"     emean_cut > {self.emean_cut} keV")
+            e_cut = "emean_cut", self.emean_cut
+        print(f"     {e_cut[0]} > {e_cut[1]} keV")
         print(f"  β: size > {self.small_cut:.0f} and not ɑ")
-        print("  γ: not(ɑ or β)")
+        print(f"  γ: size <= {self.small_cut:.0f} and {e_cut[0]} <= {e_cut[1]} keV")
 
         # print in tabular form
         print("\n*==* ɑ, β, γ Statistics:")

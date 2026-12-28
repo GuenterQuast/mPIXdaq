@@ -1,7 +1,7 @@
 """
 .. module:: _version_info
-   :platform: python 3.6+
-   :synopsis: Version 1.0.1 of mimoCoRB (Aug. 2024)
+   :platform: python 3.12+
+   :synopsis: Version 1.2.1 of mpixdaq
 
 .. moduleauthor:: Guenter Quast <guenter.quast@online.de>
 """
