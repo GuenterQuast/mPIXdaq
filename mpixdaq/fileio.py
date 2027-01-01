@@ -97,7 +97,7 @@ class fileDecoders:
                     _l = _l.decode()  # needed for gzip returning bytes objects
                 if _l == '\n':
                     break
-                elif _l.startswith("...") or _l.startswith("eor_data:"):
+                elif _l.startswith(("...", "eor_data:")):
                     in_datablk = False
                     break
                 data_blk += _l
@@ -123,7 +123,7 @@ class fileDecoders:
                     _l = _l.decode()  # needed for gzip returning bytes objects
                 if _l == '\n':
                     break
-                elif _l.startswith("...") or _l.startswith("eor_data:"):
+                elif _l.startswith(("...", "eor_data:")):
                     yield fdata  # deliver last frame
                     in_datablk = False
                     break

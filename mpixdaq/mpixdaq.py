@@ -42,29 +42,28 @@ LICENSE
 
 # system packages
 import argparse
-import os
 import importlib
+import os
 import pathlib
 import sys
 import time
-import yaml
-
-#
-# special package requirements
-import numpy as np
-from multiprocessing import Queue, Event, Process
+from multiprocessing import Event, Queue
 from queue import Empty
 from threading import Thread
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+
+#
+# special package requirements
+import numpy as np
+import yaml
 from matplotlib.widgets import Button
 
 from .analysis import classify, frameAnalyzer
-from .mplhelpers import bhist, scatterplot
 from .fileio import frameFile
 from .mpixhelpers import shmManager
-
+from .mplhelpers import bhist, scatterplot
 
 # set dark style
 plt.style.use("dark_background")
@@ -91,7 +90,7 @@ def import_pixet():
     elif mach == 'x86_64':
         advacam_libs = ".advacam_x86_64"
     elif mach == 'aarch64' and arch[0] == "32bit":
-        exit("!!! 32bit arm no more supported")
+        sys.exit("!!! 32bit arm no more supported")
     elif mach == 'aarch64' and arch[0] == "64bit":
         advacam_libs = ".advacam_arm64"
     elif "Windows" in arch[1]:
@@ -100,7 +99,7 @@ def import_pixet():
         else:
             print("warning - on MS Windows pypixet only works with 64-bit Python 3.12")
     if advacam_libs is None:
-        exit(" !!! pypixet not available for architecture " + mach + arch[0])
+        sys.exit(" !!! pypixet not available for architecture " + mach + arch[0])
     # import Advacam libraries
     pypixet = importlib.import_module(advacam_libs + ".pypixet", package=__package__)
     pixetVersion = importlib.import_module(advacam_libs + ".pixetVersion", package=__package__).pixetVersion
@@ -258,7 +257,7 @@ class miniPIXdaq:
                 print("!!! pipixet did not start!")
                 return
         except pypixet.PixetError as e:
-            print(f"!!! error starting pypixet", e)
+            print("!!! error starting pypixet", e)
 
         self.pixet = pypixet.pixet
         devs = self.pixet.devicesByType(self.pixet.DevType.MPX2)  # miniPIX (EDU) uses the mediPIX2 chip
@@ -289,7 +288,7 @@ class miniPIXdaq:
         if self.dev.hasCalibration():
             print("  *  running in ToT mode converted to keV")
         else:
-            exit("*!!! no calibration data found - provide calibration XML file!")
+            sys.exit("*!!! no calibration data found - provide calibration XML file!")
 
         # - set parameters controlling data acquisition
         #    -  ac_count, ac_time, (fileName)
@@ -310,7 +309,7 @@ class miniPIXdaq:
 
         # set up data acquisition mode
         #  - use call-back mode only for short acquisition times
-        clbk_mode = True if self.ac_time < 0.5123 else False
+        clbk_mode = self.ac_time < 0.5123
         if self.ac_time < 0.5123:
             self.clbk_mode = True
             # register call-back function
@@ -353,7 +352,7 @@ class miniPIXdaq:
             + f"  thickness: {self.deviceInfo['thickness']} µm"
             + f"  width {self.deviceInfo['width']}  height: {self.deviceInfo['height']}"
         )
-        rc, n_good, n_bad, frame = self.dev.doDigitalTest()
+        rc, n_good, n_bad, _frame = self.dev.doDigitalTest()
         print(f"    good pixels {n_good},  bad pixels {n_bad}") if rc == 0 else print("  Digital test failed")
         print(f"    acquisition time min: {self.dev.acqTimeMin()} s    max: {self.dev.acqTimeMax()} s")
         hasCalibration = self.dev.hasCalibration()
@@ -566,7 +565,7 @@ class mpixGraphs:
         else:
             _t = self.fig.text(0.0055, 0.960, "chip-id " + mpixControl.get_id() + '\n', c='darkblue')
             self.stat_text = self.fig.text(0.010, 0.958, "", color="lightblue")
-        _t.set_bbox(dict(facecolor='linen', alpha=0.3, edgecolor='blue'))
+        _t.set_bbox({"facecolor": 'linen', "alpha": 0.3, "edgecolor": 'blue'})
         self.summary_txt = self.fig.text(0.80, 0.02, "Σ:", color="cornsilk")
         self.summary_txta = self.fig.text(0.82, 0.02, "", color=col_a)
         self.summary_txtb = self.fig.text(0.88, 0.02, "", color=col_b)
@@ -729,7 +728,7 @@ class mpixGraphs:
         """update histograms"""
 
         # unpack input
-        n_clusters, n_cpixels, circularity, flatness, straightness, c_energies, n_singles, s_energies, e_max = c_summary
+        _n_clusters, n_cpixels, circularity, flatness, _straightness, c_energies, _n_singles, s_energies, e_max = c_summary
 
         # combine clusters and single pixels (which have zero variances)
         n_s = len(s_energies)
@@ -1008,7 +1007,7 @@ class runDAQ:
                     mpixControl.from_file = True
                     mpixControl.from_filename = _fn
                 else:
-                    exit("Exiting")
+                    sys.exit("Exiting")
             else:  # library and device are ok
                 # set path to working directory (config and output)
                 os.chdir(self.wd_path)
@@ -1065,17 +1064,17 @@ class runDAQ:
                     self.out_filename = self.out_filename + ".yml"
                 self.out_file_yml = open(self.out_filename, "w", buffering=8192)
                 print("--- #frame data", file=self.out_file_yml)  # header line
-                meta_dict = dict(
-                    meta_data=dict(
-                        acq_time=self.acq_time,
-                        acq_count=self.acq_count,
-                        npixels_x=self.npx,
-                        npixels_y=self.npx,
-                        time=time.asctime(),
-                    )
-                )
+                meta_dict = {
+                    "meta_data": {
+                        "acq_time": self.acq_time,
+                        "acq_count": self.acq_count,
+                        "npixels_x": self.npx,
+                        "npixels_y": self.npx,
+                        "time": time.asctime(),
+                    }
+                }
                 print(yaml.dump(meta_dict), file=self.out_file_yml)
-                sensor_dict = dict(deviceInfo=mpixControl.deviceInfo)
+                sensor_dict = {"deviceInfo": mpixControl.deviceInfo}
                 print(yaml.dump(sensor_dict), file=self.out_file_yml)
                 if mpixControl.badpixel_list is not None:
                     print(
@@ -1100,17 +1099,17 @@ class runDAQ:
                 self.clusterfile = open(fn, "w", buffering=8192)
                 print("--- #cluster data", file=self.clusterfile)  # header line
                 frameAnalyzer.write_clusterheader(self.clusterfile)
-                meta_dict = dict(
-                    meta_data=dict(
-                        acq_time=self.acq_time,
-                        acq_count=self.acq_count,
-                        npixels_x=self.npx,
-                        npixels_y=self.npx,
-                        time=time.asctime(),
-                    )
-                )
+                meta_dict = {
+                    "meta_data": {
+                        "acq_time": self.acq_time,
+                        "acq_count": self.acq_count,
+                        "npixels_x": self.npx,
+                        "npixels_y": self.npx,
+                        "time": time.asctime(),
+                    }
+                }
                 print(yaml.dump(meta_dict), file=self.clusterfile)
-                sensor_dict = dict(deviceInfo=mpixControl.deviceInfo)
+                sensor_dict = {"deviceInfo": mpixControl.deviceInfo}
                 print(yaml.dump(sensor_dict), file=self.clusterfile)
                 if mpixControl.badpixel_list is not None:
                     print(
@@ -1174,12 +1173,12 @@ class runDAQ:
             # acquisition time not available from .npy, .npz, .txt, .pmf or .clog files: use value of option -a
             #   (a value > 0. is needed to assign different time stamps to frames)
             if self.acq_time <= 0.0:
-                exit(" Exit - acquisition time (option -a) must be larger than zero")
+                sys.exit(" Exit - acquisition time (option -a) must be larger than zero")
             print(f"*==* no acquisition time in input file - assuming {self.acq_time} s per frame (set with option -a)")
 
         self.npx = mpixControl.deviceInfo["width"]
         if self.infile.npx != self.npx:
-            exit(f"unexpected number of {self.infile.npx} pixels per row in input file, expected {self.npx}")
+            sys.exit(f"unexpected number of {self.infile.npx} pixels per row in input file, expected {self.npx}")
         self.unit = "(keV)"
 
     def pause(self):
@@ -1343,21 +1342,20 @@ class runDAQ:
                 stat = f"#{i_frame}  {self.dt_active:.0f}s  {self.fps:0.1f}fps "
                 if mpixControl.kbd_control:
                     print(stat, end='\r')
-            else:  # normal end of while
-                if not mpixControl.mplActive.is_set():
-                    mpixControl.runActive.clear()
-                    print("\033[36m\n" + 20 * ' ' + " Graphics window closed, tpye <ret> ")
-                else:
-                    # end daq loop, print reason for end and clean up
-                    if not mpixControl.runActive.is_set():
-                        if mpixControl.kbd_control:
-                            print("\033[36m\n" + 20 * ' ' + "'E'nd command received, type <ret>")
-                        else:
-                            print("\033[36m\n" + 20 * ' ' + "'E'nd command received ")
+            if not mpixControl.mplActive.is_set():
+                mpixControl.runActive.clear()
+                print("\033[36m\n" + 20 * ' ' + " Graphics window closed, tpye <ret> ")
+            else:
+                # end daq loop, print reason for end and clean up
+                if not mpixControl.runActive.is_set():
+                    if mpixControl.kbd_control:
+                        print("\033[36m\n" + 20 * ' ' + "'E'nd command received, type <ret>")
                     else:
-                        mpixControl.runActive.clear()
-                    if self.dt_active > self.run_time:
-                        print("\033[36m\n" + 20 * ' ' + f"end after {self.dt_active:.1f} s, type <ret> ")
+                        print("\033[36m\n" + 20 * ' ' + "'E'nd command received ")
+                else:
+                    mpixControl.runActive.clear()
+                if self.dt_active > self.run_time:
+                    print("\033[36m\n" + 20 * ' ' + f"end after {self.dt_active:.1f} s, type <ret> ")
 
         except KeyboardInterrupt:
             mpixControl.runActive.clear()  # also ends thread for keyboard input
@@ -1380,9 +1378,9 @@ class runDAQ:
                 self.infile.close()
 
             # write ond-of-run record and close all output files
-            eor_dict = dict(
-                eor_data=dict(Nframes=i_frame, Twall=round(self.dt_active, 1), Talive=round(self.dt_alive, 1))
-            )
+            eor_dict = {
+                "eor_data": {"Nframes": i_frame, "Twall": round(self.dt_active, 1), "Talive": round(self.dt_alive, 1)}
+            }
             if self.out_file_yml is not None:
                 print(yaml.dump(eor_dict), file=self.out_file_yml)
                 print("... #end", file=self.out_file_yml)  # footer line

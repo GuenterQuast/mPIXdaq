@@ -1,11 +1,8 @@
 """matplotlib helper functions"""
 
-import sys
-import time
-import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-from matplotlib.widgets import Button
+import numpy as np
 
 
 #   helper classes for animated histogramming

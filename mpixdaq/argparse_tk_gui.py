@@ -66,11 +66,11 @@ import shlex
 import subprocess
 import sys
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, scrolledtext
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from tkinter import filedialog, messagebox, scrolledtext, ttk
+from typing import Any
 
-
-__all__ = ["ArgparseGUI", "build_gui", "FieldSpec"]
+__all__ = ["ArgparseGUI", "FieldSpec", "build_gui"]
 __version__ = "1.0.0"
 
 
@@ -94,8 +94,8 @@ class FieldSpec:
         self.nargs = action.nargs
         self.action_type = type(action).__name__  # z.B. _StoreTrueAction
         self.type_func = action.type
-        self.var: Optional[tk.Variable] = None
-        self.widget: Optional[tk.Widget] = None
+        self.var: tk.Variable | None = None
+        self.widget: tk.Widget | None = None
 
     @property
     def label(self) -> str:
@@ -135,7 +135,7 @@ class _Tooltip:
     def __init__(self, widget: tk.Widget, text: str):
         self.widget = widget
         self.text = text
-        self.tip: Optional[tk.Toplevel] = None
+        self.tip: tk.Toplevel | None = None
         if not text:
             return
         widget.bind("<Enter>", self._show)
@@ -200,11 +200,11 @@ class ArgparseGUI:
     def __init__(
         self,
         parser: argparse.ArgumentParser,
-        run_callback: Optional[Callable[[argparse.Namespace], Any]] = None,
-        script_path: Optional[str] = None,
-        title: Optional[str] = None,
+        run_callback: Callable[[argparse.Namespace], Any] | None = None,
+        script_path: str | None = None,
+        title: str | None = None,
         capture_output: bool = True,
-        theme: Optional[str] = None,
+        theme: str | None = None,
         win_geom: Option(tuple) = (400, 725),
     ):
         self.parser = parser
@@ -230,7 +230,7 @@ class ArgparseGUI:
             pass
 
         self.fields: list[FieldSpec] = []
-        self.subparsers_action: Optional[argparse._SubParsersAction] = None
+        self.subparsers_action: argparse._SubParsersAction | None = None
         self.sub_field_groups: dict[str, list[FieldSpec]] = {}
 
         self._build_layout()
@@ -284,7 +284,7 @@ class ArgparseGUI:
                 fields = self._build_fields_for(sub_parser, scroll_frame)
                 self.sub_field_groups[name] = fields
         else:
-            canvas, scroll_frame = self._make_scrollable(form_container)
+            _canvas, scroll_frame = self._make_scrollable(form_container)
             self.fields = self._build_fields_for(self.parser, scroll_frame)
 
         # Buttonleiste
@@ -563,7 +563,7 @@ class ArgparseGUI:
 
 def build_gui(
     parser: argparse.ArgumentParser,
-    run_callback: Optional[Callable[[argparse.Namespace], Any]] = None,
+    run_callback: Callable[[argparse.Namespace], Any] | None = None,
     **kwargs,
 ) -> ArgparseGUI:
     """Kurzform: erstellt eine ArgparseGUI und startet sie noch nicht

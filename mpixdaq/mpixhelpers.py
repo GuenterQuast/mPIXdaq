@@ -8,18 +8,19 @@
 """
 
 import argparse
-from pathlib import Path
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.colors import LogNorm
-from multiprocessing import shared_memory
-import pandas as pd
-from scipy.stats import sigmaclip
-import yaml
 import sys
+from multiprocessing import shared_memory
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import yaml
+from matplotlib.colors import LogNorm
+from scipy.stats import sigmaclip
 
 from .analysis import classify, frameAnalyzer
-from .fileio import fileDecoders, frameFile, open_file, split_suffix  # fileDecoders for compatibility
+from .fileio import frameFile, open_file, split_suffix  # fileDecoders for compatibility
 
 
 def pxl2map(pxlist):
@@ -77,8 +78,8 @@ def plot_cluster(pxlist, num=0):
     _cbar = _fig.colorbar(_img, pad=0.05)
     _img.set_clim(vmin=vmin, vmax=vmax)
     # force integer tick marks
-    _axim.set_xticks(range(0, nx + 1))
-    _axim.set_yticks(range(0, ny + 1))
+    _axim.set_xticks(range(nx + 1))
+    _axim.set_yticks(range(ny + 1))
     return _fig
 
 
@@ -190,7 +191,7 @@ class clusterReader:
         elif split_suffix(fn)[0] in frameFile.yaml_formats:  # or from file in yaml format
             with open_file(fn) as f:
                 self.input_dict = yaml.load(f, Loader=yaml.CSafeLoader)  # safe: no code execution
-            if 'cluster_data' not in self.input_dict.keys():
+            if 'cluster_data' not in self.input_dict:
                 print("!!! no cluster data found in file - exiting!")
                 sys.exit(1)
             self.keys = self.input_dict['keys']
@@ -266,13 +267,13 @@ class clusterReader:
         #    of pixel and energy distributions in clusters
         self.df['flatness'] = self.df['varE_mx'] / np.maximum(self.df['var_mx'].to_numpy(), 0.001)
         #  - straightness"
-        if 'w' in self.df.keys():
+        if 'w' in self.df:
             self.df['straightness'] = self.df[['w', 'h']].max(axis=1) / self.df['n_pix']
 
     def set_selection_masks(self):
         """classification of cluster types, see function classify() in mpixdaq.analysis"""
 
-        if 'e_mx' in self.df.keys():
+        if 'e_mx' in self.df:
             emx, emx_cut = self.df['e_mx'], self.emx_cut
             is_saturating = self.df['e_mx'] > 1200
         else:  # maximum pixel energy not contained in old files, use mean pixel energy
@@ -362,7 +363,7 @@ class clusterReader:
         print("*==* selection cuts")
         print(f"  ɑ: flatness < {self.flatness_cut}")
         print(f"     circularity > {self.circularity_cut}")
-        if 'e_mx' in self.df.keys():
+        if 'e_mx' in self.df:
             e_cut = "emx_cut", self.emx_cut
         else:
             e_cut = "emean_cut", self.emean_cut

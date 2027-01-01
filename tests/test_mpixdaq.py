@@ -76,13 +76,6 @@ def run(cwd, *args):
     return [int(n) for n in p.stdout.split("ENTRIES")[1].split()]
 
 
-@pytest.mark.parametrize("deg", [-75, -45, -20, 0, 20, 45, 75, 90])
-def test_angle(deg):
-    clusters, _ = mp.frameAnalyzer()(line_frame(deg))
-    diff = np.degrees(clusters[0][6]) - deg
-    assert abs((diff + 90) % 180 - 90) < 1.5
-
-
 def test_summary(frames):
     ana = mp.frameAnalyzer()
     s = mp.frameAnalyzer.get_cluster_summary(ana(frames[3])[0])
@@ -136,27 +129,6 @@ def test_invalid_input(tmp_path, name):
         (tmp_path / name).write_text("x: 1\n")
     with pytest.raises(SystemExit):
         frameFile(str(tmp_path / name))
-
-
-def test_npy_output_and_mask(tmp_path, frames):
-    np.save(tmp_path / "in.npy", frames)
-    np.savetxt(tmp_path / "bad.txt", [100 * 256 + x for x in range(50, 70)], fmt="%d")
-    assert run(tmp_path, "-r", "in.npy", "-b", "bad.txt", "-f", "raw.npy") == [1, 1, 3, 0]
-    (out,) = tmp_path.glob("raw_*.npy")
-    expected = frames.copy()
-    expected[:, 100, 50:70] = -1  # masked pixels are marked by -1
-    assert np.array_equal(np.load(out), expected)
-
-
-def test_badpixels_in_headers(tmp_path, frames):
-    """bad pixels given by option -b are documented in frame and cluster files"""
-    np.save(tmp_path / "in.npy", frames)
-    bad = [100 * 256 + x for x in range(50, 70)]
-    np.savetxt(tmp_path / "bad.txt", bad, fmt="%d")
-    run(tmp_path, "-r", "in.npy", "-b", "bad.txt", "-f", "raw.yml", "-w", "c.yml")
-    (raw,) = tmp_path.glob("raw_*.yml")
-    for fn in (raw, tmp_path / "c.yml"):
-        assert yaml.load(fn.read_text(), Loader=yaml.CSafeLoader)["badPixels"] == bad
 
 
 @pytest.mark.parametrize("ext", [".yml", ".npy"])

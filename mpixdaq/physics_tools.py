@@ -3,8 +3,8 @@
 # the most authoritative and comprehensive source today is:
 #     https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 
 
 class materials:
@@ -155,12 +155,10 @@ def calc_pixel_energies(E0, target=materials.Si, particle=materials.electron, px
     E_x = E0
     while E_x > 0.0:
         dE = target['rho'] * dEdx(E_x, target, particle) * px_size
-        if dE > E_x:
-            dE = E_x
+        dE = min(dE, E_x)
         E_px += [1000.0 * dE]  # in keV
         E_x -= dE
-    else:
-        return np.asarray(E_px)
+    return np.asarray(E_px)
 
 
 def calc_E_vs_depth(E0, dx, material, projectile):
@@ -182,10 +180,9 @@ def calc_E_vs_depth(E0, dx, material, projectile):
     dE_last = 0.0
     while E_curr > 0.0:
         _dE = material['rho'] * dEdx(E_curr, material, projectile) * dx
-        dE = _dE if _dE > dE_last else dE_last  # avoid problem of simple Bethe-Bloch at low energies
+        dE = max(dE_last, _dE)  # avoid problem of simple Bethe-Bloch at low energies
         dE_last = dE
-        if dE > E_curr:
-            dE = E_curr
+        dE = min(dE, E_curr)
         E_curr -= dE
         Ex += [E_curr]  # add to list
     return np.asarray(Ex)
