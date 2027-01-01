@@ -6,6 +6,8 @@
 This module depends neither on the miniPIX device nor on graphics.
 """
 
+from typing import ClassVar
+
 import numpy as np
 import yaml
 from scipy import ndimage
@@ -67,7 +69,7 @@ def classify(
 
 class frameAnalyzer:
     # names of cluster properties in files
-    keys = [
+    keys: ClassVar[list[str]] = [
         "time",
         "x_mean",
         "y_mean",
