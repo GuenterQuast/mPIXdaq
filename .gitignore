@@ -6,6 +6,7 @@ __pycache__/
 # packaging
 build/
 dist/
+*.zip
 *.egg-info/
 
 # virtual environments

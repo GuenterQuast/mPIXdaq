@@ -148,6 +148,27 @@ def test_npy_output_and_mask(tmp_path, frames):
     assert np.array_equal(np.load(out), expected)
 
 
+def test_badpixels_in_headers(tmp_path, frames):
+    """bad pixels given by option -b are documented in frame and cluster files"""
+    np.save(tmp_path / "in.npy", frames)
+    bad = [100 * 256 + x for x in range(50, 70)]
+    np.savetxt(tmp_path / "bad.txt", bad, fmt="%d")
+    run(tmp_path, "-r", "in.npy", "-b", "bad.txt", "-f", "raw.yml", "-w", "c.yml")
+    (raw,) = tmp_path.glob("raw_*.yml")
+    for fn in (raw, tmp_path / "c.yml"):
+        assert yaml.load(fn.read_text(), Loader=yaml.CSafeLoader)["badPixels"] == bad
+
+
+@pytest.mark.parametrize("ext", [".yml", ".npy"])
+def test_frame_output_directory(tmp_path, frames, ext):
+    """directory given with option -f is respected"""
+    np.save(tmp_path / "in.npy", frames)
+    (tmp_path / "sub").mkdir()
+    run(tmp_path, "-r", "in.npy", "-f", "sub/raw" + ext)
+    assert len(list((tmp_path / "sub").glob("raw_*" + ext))) == 1
+    assert not list(tmp_path.glob("raw_*"))
+
+
 def test_advacam_txt(tmp_path):
     (tmp_path / "a.txt").write_text("5\t10.6\n7\t3\n#\n#\n9\t4.0\n")
     with open(tmp_path / "a.txt") as f:

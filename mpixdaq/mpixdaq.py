@@ -948,7 +948,8 @@ class runDAQ:
         if args.file == '':
             self.out_filename = None
         else:
-            self.out_filename = pathlib.Path(args.file).stem + '_' + timestamp + pathlib.Path(args.file).suffix
+            _p = pathlib.Path(args.file)  # add time stamp to file name, keep directory
+            self.out_filename = str(_p.parent / f"{_p.stem}_{timestamp}{_p.suffix}")
         self.read_filename = args.readfile if args.readfile != '' else None
         if self.read_filename is not None and not os.path.exists(self.read_filename):
             # look for example data provided with package, e.g. data/BlackForestStone.yml.gz
@@ -1043,6 +1044,12 @@ class runDAQ:
             if self.verbosity > 1:
                 print(f"    Data recorded with device  {mpixControl.deviceInfo['dn']}")
 
+        # user-specified bad pixels (overrides other input sources);
+        #   must be set before writing headers of output files
+        if self.fname_badpixels != '':
+            mpixControl.badpixel_list = np.loadtxt(self.fname_badpixels, dtype=np.int32).tolist()
+            print("*==* list of bad pixels from file ", self.fname_badpixels)
+
         self.acq_count = mpixControl.daqSettings['acq_count']
         # file to save raw frame data
         self.out_file_yml = None
@@ -1122,11 +1129,6 @@ class runDAQ:
             mpixControl.cluster_filename = fn
             if fn is not None and self.verbosity > 0:
                 print("*==* writing clusters to file " + fn)
-
-        # user-specified bad pixels (overrides other input sources)
-        if self.fname_badpixels != '':
-            mpixControl.badpixel_list = np.loadtxt(self.fname_badpixels, dtype=np.int32).tolist()
-            print("*==* list of bad pixels from file ", self.fname_badpixels)
 
         # set-up frame analyzer
         self.frameAna = frameAnalyzer(mpixControl.deviceInfo["width"])
