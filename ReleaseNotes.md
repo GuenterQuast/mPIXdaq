@@ -20,7 +20,7 @@
   - added an educator's guide
   - added library physics_tool to calculate energy deposits in matter
   - some additions (dE/dx studies) in Jupyter notebook
-  - added module mpixhelpers and moved fileDecoders, bhist and scatterplot
+  - added module mpixhelpers and moved fileDecoders, bhist and scatter plot
  
 ## towards [1.1.0]  1.1.0rc0 and 1.1.0rc1
 
@@ -31,7 +31,7 @@
   - store time stamp for empty frames
   - added status field to graphics display 
   - refinements to analysis notebook
-  - added section on adanced experiments to EducatorsGuide
+  - added section on advanced experiments to EducatorsGuide
   - added tracking of sensor temperature in graphics window
 
 ## [1.1.0] - 2026-05-17
@@ -41,7 +41,7 @@
   - fixed width and height of cluster bounding box
   - added analysis/ClusterSummary.py to read and analyze cluster files
   - added grun_mpixDAQ.py and argparse_tk_gui.py for start via gui
-  - improved dcoumentation and README_de.md and Anleitung.md in German
+  - improved documentation and README_de.md and Anleitung.md in German
   - moved Docu to doc/
   
 ## [1.1.2] - 26-11-28
@@ -66,7 +66,7 @@
   - clusterReader uses the safe yaml loader
   - Intel Macs: clear message instead of loading Linux libraries
   - added missing dependency pandas and tests (run with: python -m pytest)
-  - paused mode now keeps graphdis window active, also if not in foreground
+  - paused mode now keeps graphics window active, also if not in foreground
   - unique color codes for alpha (red), beta (blue) and gamma (yellow)
   - config file read from factory 
   - class frameAnalyzer moved to new module analysis.py (import from mpixdaq.mpixdaq still works)
@@ -80,5 +80,7 @@
     for arm64), added .gitignore
   - analysis/grun.py now uses Tcl/Tk, PyQt5 is no longer required
   - option -r also finds example data provided with the package, e.g. -r data/BlackForestStone.yml.gz
-  - ending mPIXdaq proceeds trough paused mode to keep graphics window active 
+  - ending mPIXdaq proceeds trough paused mode to keep graphics window active
+  - refactoring of code: new sub-modules analysis and fileio 
+  - clean-up of repository by streamlining history: requires 'clone' instead of 'pull' to update
   

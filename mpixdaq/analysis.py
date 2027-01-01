@@ -15,12 +15,12 @@ def classify(
     n_pix,
     circularity,
     flatness,
-    e_dep,
+    emx,
     straightness=None,
-    small_cut=4,
     circularity_cut=0.5,
     flatness_cut=0.5,
-    e_dep_cut=250,
+    emx_cut=250,
+    small_cut=4,
 ):
     """Classify clusters as ɑ, β, γ or µ signatures
 
@@ -39,21 +39,21 @@ def classify(
       - n_pix: number of pixels
       - circularity: ratio of minimal and maximal variance of cluster shape
       - flatness: ratio of maximal variances of energy distribution and cluster shape
-      - e_dep: measure of ionization per pixel, i.e. maximum pixel energy (keV)
+      - emx: measure of ionization per pixel, i.e. maximum pixel energy (keV)
       - straightness: maximum of width and height divided by number of pixels (optional, for µ only)
 
     Args: cut values
       - small_cut: maximum number of pixels of small clusters
       - circularity_cut: minimum circularity of round clusters
       - flatness_cut: maximum flatness of peaking energy distributions
-      - e_dep_cut: minimum value of e_dep for high ionization
+      - emx_cut: minimum value of deposited pixel energy for high ionization
 
     Returns: dictionary of boolean masks with keys 'alpha', 'beta', 'gamma', 'muon';
       'muon' is None if straightness is not given
     """
 
     is_small = n_pix <= small_cut
-    is_high_dEdx = e_dep > e_dep_cut
+    is_high_dEdx = emx > emx_cut
     shape_is_alpha = (circularity >= circularity_cut) & ~(flatness > flatness_cut)
 
     is_beta = ~shape_is_alpha & ~is_small & ~is_high_dEdx

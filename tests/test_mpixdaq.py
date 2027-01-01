@@ -178,7 +178,8 @@ def test_classify():
     circ = np.array([0.9, 0.1, 0.0, 0.1, 0.0, 0.0, 0.1])
     flat = np.array([0.2, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0])
     e_mx = np.array([800, 90, 60, 90, 30, 400, 400])
-    s = classify(n_pix, circ, flat, e_mx, straightness=np.array([0.2, 0.8, 1.0, 0.5, 0, 0, 0.8]))
+    straight = np.array([0.2, 0.8, 1.0, 0.5, 0, 0, 0.8])
+    s = classify(n_pix, circ, flat, e_mx, straight)
     assert np.flatnonzero(s["alpha"]).tolist() == [0]
     assert np.flatnonzero(s["beta"]).tolist() == [1, 2]
     assert np.flatnonzero(s["gamma"]).tolist() == [3, 4]

@@ -205,7 +205,7 @@ class ArgparseGUI:
         title: Optional[str] = None,
         capture_output: bool = True,
         theme: Optional[str] = None,
-        win_geom: Option(tuple) = (350, 725),
+        win_geom: Option(tuple) = (400, 725),
     ):
         self.parser = parser
         self.run_callback = run_callback

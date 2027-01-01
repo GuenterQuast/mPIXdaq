@@ -95,11 +95,11 @@ class clusterReader:
 
        * __init__(): instantiate class clusterReader and - optionally - set input file name
        * set_cuts(): set cut values
-          - small_cut: separate small and large clusters
           - circularity_cut: round topology
           - flatness_cut: flat energy distribution
-          - emean_cut: energy loss per pixel (only used if emx not in feature list)
           - emx_cut: maximum pixel energy
+          - small_cut: separate small and large clusters
+          - emean_cut: energy loss per pixel (only used if emx not in feature list)
           - no_saturation:  ignore clusters with saturated pixels
        * parse_args():  read command line arguments if used interactively
        * read_data(): load data in yaml format in pandas data frame
@@ -114,15 +114,15 @@ class clusterReader:
         self.set_cuts()  # set default cut values
 
     def set_cuts(
-        self, small_cut=4, circularity_cut=0.5, flatness_cut=0.5, emean_cut=200, emx_cut=250, no_saturation=False
+        self, circularity_cut=0.5, flatness_cut=0.5, emx_cut=250, small_cut=2, emean_cut=200, no_saturation=False
     ):
         """Set default cut values"""
 
-        self.small_cut = small_cut  # small clusters
         self.circularity_cut = circularity_cut  #  round topology
         self.flatness_cut = flatness_cut  # flat energy distribution
-        self.emean_cut = emean_cut  #  cut on high energy loss per pixel
         self.emx_cut = emx_cut  # cut on maximum pixel energy
+        self.small_cut = small_cut  # small clusters
+        self.emean_cut = emean_cut  #  cut on high energy loss per pixel
         self.no_saturation = no_saturation  #  ignore clusters with saturated pixels
 
     @staticmethod
@@ -273,22 +273,22 @@ class clusterReader:
         """classification of cluster types, see function classify() in mpixdaq.analysis"""
 
         if 'e_mx' in self.df.keys():
-            e_dep, e_dep_cut = self.df['e_mx'], self.emx_cut
+            emx, emx_cut = self.df['e_mx'], self.emx_cut
             is_saturating = self.df['e_mx'] > 1200
         else:  # maximum pixel energy not contained in old files, use mean pixel energy
-            e_dep, e_dep_cut = self.df['Epix_mean'], self.emean_cut
+            emx, emx_cut = self.df['Epix_mean'], self.emean_cut
             is_saturating = self.df['Epix_mean'] > 210
 
         selection = classify(
             self.df['n_pix'],
             self.df['circularity'],
             self.df['flatness'],
-            e_dep,
+            emx,
             straightness=self.df.get('straightness'),
-            small_cut=self.small_cut,
             circularity_cut=self.circularity_cut,
             flatness_cut=self.flatness_cut,
-            e_dep_cut=e_dep_cut,
+            emx_cut=emx_cut,
+            small_cut=self.small_cut,
         )
         # avoid non-linearity of response if max. pixel energy is too high
         self.is_clean_alpha = selection['alpha'] & ~is_saturating
