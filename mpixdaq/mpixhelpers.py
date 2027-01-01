@@ -20,7 +20,7 @@ from matplotlib.colors import LogNorm
 from scipy.stats import sigmaclip
 
 from .analysis import classify, frameAnalyzer
-from .fileio import frameFile, open_file, split_suffix  # fileDecoders for compatibility
+from .fileio import fileDecoders, frameFile, open_file, split_suffix  # noqa: F401  (fileDecoders for compatibility)
 
 
 def pxl2map(pxlist):
