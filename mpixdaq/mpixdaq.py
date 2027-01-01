@@ -1018,7 +1018,7 @@ class runDAQ:
                     mpixControl.badpixel_list = np.loadtxt(bpix_fn, dtype=np.int32).tolist()
                     print(f"*==* list of {len(mpixControl.badpixel_list)} bad pixels from file {bpix_fn}")
                 self.npx = self.daq.npx
-                self.unit = "(keV)" if self.daq.dev.isUsingCalibration() else "ToT (µs)"
+                self.unit = "(keV)" if self.daq.dev.hasCalibration() else "ToT (µs)"
                 if self.verbosity > 1:
                     self.daq.print_device_info()
                 if self.verbosity > 0:
