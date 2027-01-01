@@ -72,7 +72,7 @@ def run(cwd, *args):
     cmd = [sys.executable, "-c", RUNNER, "--no-kbdControl", "-o1", *map(str, args)]
     p = subprocess.run(cmd, cwd=cwd, env=env, input="\n\n", capture_output=True, text=True, timeout=100)
     assert p.returncode == 0, p.stdout + p.stderr
-    assert "exception" not in p.stdout, p.stdout
+    assert "exception" not in p.stdout + p.stderr, p.stdout + p.stderr
     return [int(n) for n in p.stdout.split("ENTRIES")[1].split()]
 
 
@@ -246,7 +246,7 @@ def test_live(tmp_path, mode):
     rc = p.wait()
     timer.cancel()
     assert rc == 0, out
-    assert "Traceback" not in out, out
+    assert out.count("Traceback") == (mode == "error"), out  # only the simulated error is reported
     assert ("usb connection lost" in out) == (mode == "error")
     data = yaml.load((tmp_path / "c.yml").read_text(), Loader=yaml.CSafeLoader)["cluster_data"]
     assert [c[0][4] for c in data[:2]] == [200.0, 7.0]  # 10 pixels of 19.6 -> 20 keV, 7.4 -> 7 keV

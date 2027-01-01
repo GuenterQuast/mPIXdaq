@@ -43,6 +43,7 @@ LICENSE
 # system packages
 import argparse
 import importlib
+import logging
 import os
 import pathlib
 import sys
@@ -247,7 +248,7 @@ class miniPIXdaq:
         # import python interface to ADVACAM libraries
         try:
             import_pixet()
-        except Exception as e:
+        except ImportError as e:  # library or one of its dependencies not found
             print("!!! failed to import pypixet library, error: ", str(e))
             return
 
@@ -258,7 +259,7 @@ class miniPIXdaq:
                 print("!!! pipixet did not start!")
                 return
         except pypixet.PixetError as e:
-            print("!!! error starting pypixet", e)
+            print("!!! error starting pypixet:", str(e))
 
         self.pixet = pypixet.pixet
         devs = self.pixet.devicesByType(self.pixet.DevType.MPX2)  # miniPIX (EDU) uses the mediPIX2 chip
@@ -273,8 +274,8 @@ class miniPIXdaq:
         try:
             self.dev.loadFactoryConfig()
             print(f"  *  loaded factory configuration for device {self.dev.fullName()}")
-        except:
-            print(f"*!!! failed loading factory configuration for device {self.dev.fullName()}")
+        except Exception:  # possible errors of ADVACAM library not known, show full information
+            logging.exception(f"*!!! failed loading factory configuration for device {self.dev.fullName()}")
 
         # collect device info
         self.get_device_info()
@@ -413,9 +414,9 @@ class miniPIXdaq:
                         self.clb_acq_done(1)
                 else:  # wait a bit if in paused mode
                     time.sleep(0.1)
-        except Exception as e:
+        except Exception:
             # running in a background thread: signal end of run to main process
-            print(f"\n!!! miniPIX error during data acquisition: {e}")
+            logging.exception("!!! miniPIX error during data acquisition")
             mpixControl.runActive.clear()
 
         print("miniPIXdaq: endEvent seen")
@@ -729,7 +730,9 @@ class mpixGraphs:
         """update histograms"""
 
         # unpack input
-        _n_clusters, n_cpixels, circularity, flatness, _straightness, c_energies, _n_singles, s_energies, e_max = c_summary
+        _n_clusters, n_cpixels, circularity, flatness, _straightness, c_energies, _n_singles, s_energies, e_max = (
+            c_summary
+        )
 
         # combine clusters and single pixels (which have zero variances)
         n_s = len(s_energies)
@@ -1364,9 +1367,9 @@ class runDAQ:
         except StopIteration:
             mpixControl.runActive.clear()
             print("\033[36m\n" + 25 * ' ' + "'end-of-file reached, type <ret> ", end='')
-        except Exception as e:
+        except Exception:
             mpixControl.runActive.clear()
-            print("\n exception in daq loop: ", str(e))
+            logging.exception("!!! exception in daq loop")
 
         finally:  # end everything cleanly
             if not mpixControl.from_file:  # minipix is still active, pause reading and send end-signal

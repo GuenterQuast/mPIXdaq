@@ -399,7 +399,7 @@ class clusterReader:
         _key = "energy"
         try:
             mx = min(max(self.df[self.sel_alpha][_key]), 4990)
-        except Exception:
+        except ValueError:  # no alpha candidates
             mx = 1500
         f = 10 ** int(np.log10(mx / 5))
         _bins = np.linspace(0, mx, int(mx / f) + 1)
@@ -650,8 +650,6 @@ class shmManager:
                     _shm.close()
                     _shm.unlink()
                     _shm = shared_memory.SharedMemory(name=name, create=True, size=size)
-            except Exception as e:
-                print("!!! failed to create shared memory, Error: " + str(e))
             cls.shms.append(_shm)
             cls.shm_names.append(cls.shms[-1].name)
             return _shm
