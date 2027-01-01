@@ -50,6 +50,7 @@ import time
 from multiprocessing import Event, Queue
 from queue import Empty
 from threading import Thread
+from typing import ClassVar
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -136,10 +137,10 @@ class mpixControl:
 
     # set default device information (assuming a miniPIX EDU is connected)
     #          overwritten when connecting a device or by deviceInfo block from input file
-    deviceInfo = {"dn": "eduMiniPIX (?)", "id": None, "pitch": 55.0, "width": 256, "height": 256}
+    deviceInfo: ClassVar[dict] = {"dn": "eduMiniPIX (?)", "id": None, "pitch": 55.0, "width": 256, "height": 256}
 
     # parameters for miniPIX data acquisition
-    daqSettings = {"acq_time": 0.5, "acq_count": 10}
+    daqSettings: ClassVar[dict] = {"acq_time": 0.5, "acq_count": 10}
 
     # assume sensor has no bad pixels (overwritten in runDAQ)
     badpixel_list = None

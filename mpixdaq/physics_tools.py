@@ -3,6 +3,8 @@
 # the most authoritative and comprehensive source today is:
 #     https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html
 
+from typing import ClassVar
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -15,7 +17,7 @@ class materials:
     # *** target materials
 
     # --- Silicon
-    Si = {}
+    Si: ClassVar[dict[str, float | str]] = {}
     Si['Z'] = 14  # atomic number
     Si['A'] = 28  # atomic mass
     Si['rho'] = 2.33  # density (g/cm³)
@@ -24,7 +26,7 @@ class materials:
     Si['name'] = r"Si"
 
     # --- Aluminum
-    Al = {}
+    Al: ClassVar[dict[str, float | str]] = {}
     Al['Z'] = 13  # atomic number
     Al['A'] = 27  # atomic mass
     Al['rho'] = 2.699  # density (g/cm³)
@@ -32,7 +34,7 @@ class materials:
     Al['name'] = r"Al"
 
     # --- Lead
-    Pb = {}
+    Pb: ClassVar[dict[str, float | str]] = {}
     Pb['Z'] = 82  # atomic number
     Pb['A'] = 207.2  # atomic mass
     Pb['rho'] = 11.35  # density (g/cm³)
@@ -40,7 +42,7 @@ class materials:
     Pb['name'] = r"Pb"
 
     # --- water/tissue ---
-    H2O = {}
+    H2O: ClassVar[dict[str, float | str]] = {}
     H2O['Z'] = 7.25  # effective atomic number
     H2O['A'] = 14.53  # effective atomic masse
     H2O['rho'] = 1.0
@@ -48,7 +50,7 @@ class materials:
     H2O['name'] = r"H$_2$O"
 
     # --- air
-    air = {}
+    air: ClassVar[dict[str, float | str]] = {}
     air['Z'] = 7.25
     air['A'] = 14.53
     air['rho'] = 1.225e-3  # g/cm³, density of air normal pressure
@@ -58,27 +60,27 @@ class materials:
     # *** projectiles
 
     # --- alpha (He nucleus)
-    alpha = {}
+    alpha: ClassVar[dict[str, float | str]] = {}
     alpha['z'] = 2
     alpha['m'] = 3727.4  # mass of alpha in MeV/c² (4 u)
 
     # --- proton
-    proton = {}
+    proton: ClassVar[dict[str, float | str]] = {}
     proton['z'] = 1
     proton['m'] = 938.272
 
     # --- muon
-    muon = {}
+    muon: ClassVar[dict[str, float | str]] = {}
     muon['z'] = 1  # charge of muon
     muon['m'] = 105.658  # mass of muon in MeV/c²
 
     # --- charged kaon
-    kaon = {}
+    kaon: ClassVar[dict[str, float | str]] = {}
     kaon['z'] = 1  # charge of kaon
     kaon['m'] = 493.677  # mass of kaon in MeV/c²
 
     # --- electron
-    electron = {}
+    electron: ClassVar[dict[str, float | str]] = {}
     electron['z'] = 1
     electron['m'] = 0.510999  # electron mass in MeV/c²
 

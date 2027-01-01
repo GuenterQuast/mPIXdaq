@@ -11,6 +11,7 @@ import argparse
 import sys
 from multiprocessing import shared_memory
 from pathlib import Path
+from typing import ClassVar
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -625,8 +626,8 @@ class shmManager:
     """
 
     # list with names of all created memory blocks
-    shm_names = []
-    shms = []
+    shm_names: ClassVar[list[str]] = []
+    shms: ClassVar[list[shared_memory.SharedMemory]] = []
 
     @classmethod
     def get_sharedMem(cls, name, size=None):
