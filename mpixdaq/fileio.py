@@ -13,6 +13,7 @@ import re
 import sys
 import zipfile
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import yaml
@@ -232,10 +233,10 @@ class frameFile:
     Pixel energies are rounded to integer keV.
     """
 
-    yaml_formats = {'.yml', '.yaml'}
-    list_formats = yaml_formats | {'.clog', '.txt', '.pmf'}  # lists of [pixel index, energy]
-    array_formats = {'.npy', '.npz'}  # 2d frames
-    formats = list_formats | array_formats
+    yaml_formats: ClassVar[set[str]] = {'.yml', '.yaml'}
+    list_formats: ClassVar[set[str]] = yaml_formats | {'.clog', '.txt', '.pmf'}  # lists of [pixel index, energy]
+    array_formats: ClassVar[set[str]] = {'.npy', '.npz'}  # 2d frames
+    formats: ClassVar[set[str]] = list_formats | array_formats
 
     def __init__(self, filename):
         self.format, compression = split_suffix(filename)
