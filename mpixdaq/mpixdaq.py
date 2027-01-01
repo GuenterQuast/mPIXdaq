@@ -67,6 +67,9 @@ from .fileio import frameFile
 from .mpixhelpers import shmManager
 from .mplhelpers import bhist, scatterplot
 
+# for unexpected errors (message and traceback on stderr)
+logger = logging.getLogger(__name__)
+
 # set dark style
 plt.style.use("dark_background")
 # avoid grapics to jump to foreground on each update
@@ -275,7 +278,7 @@ class miniPIXdaq:
             self.dev.loadFactoryConfig()
             print(f"  *  loaded factory configuration for device {self.dev.fullName()}")
         except Exception:  # possible errors of ADVACAM library not known, show full information
-            logging.exception(f"*!!! failed loading factory configuration for device {self.dev.fullName()}")
+            logger.exception(f"*!!! failed loading factory configuration for device {self.dev.fullName()}")
 
         # collect device info
         self.get_device_info()
@@ -416,7 +419,7 @@ class miniPIXdaq:
                     time.sleep(0.1)
         except Exception:
             # running in a background thread: signal end of run to main process
-            logging.exception("!!! miniPIX error during data acquisition")
+            logger.exception("!!! miniPIX error during data acquisition")
             mpixControl.runActive.clear()
 
         print("miniPIXdaq: endEvent seen")
@@ -1369,7 +1372,7 @@ class runDAQ:
             print("\033[36m\n" + 25 * ' ' + "'end-of-file reached, type <ret> ", end='')
         except Exception:
             mpixControl.runActive.clear()
-            logging.exception("!!! exception in daq loop")
+            logger.exception("!!! exception in daq loop")
 
         finally:  # end everything cleanly
             if not mpixControl.from_file:  # minipix is still active, pause reading and send end-signal
