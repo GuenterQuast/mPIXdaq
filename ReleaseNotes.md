@@ -83,6 +83,9 @@
   - ending mPIXdaq proceeds trough paused mode to keep graphics window active
   - refactoring of code: new sub-modules analysis and fileio 
   - bad pixels specified with option -b are now also stored in the headers of output files
+  - files with a list of only one bad pixel (option -b) can now be read again
+  - unsupported file formats for option -w now lead to a clear error message at program start
+  - writing of frame and cluster files moved to fileio.py (classes frameWriter and clusterWriter)
   - option -f now respects the directory given with the file name
   - clean-up of repository by streamlining history: requires 'clone' instead of 'pull' to update
   

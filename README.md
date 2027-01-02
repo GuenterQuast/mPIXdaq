@@ -582,8 +582,9 @@ The components, classes and scripts of the package are
     - class `frameAnalyzer`
     - function `classify` with the selection of ɑ, β, γ and µ signatures for live display and off-line analysis
 
-- `fileio` access to input files in all supported formats, also compressed (.gz or .zip)
+- `fileio` reading and writing of files in all supported formats, input also compressed (.gz or .zip)
     - class `frameFile` to read pixel frames, used by `runDAQ` and `frameReader`
+    - classes `frameWriter` and `clusterWriter` to store pixel frames and clusters, used by `runDAQ`
     - class `fileDecoders` to decode the formats mPIXdaq .yml and Advacam .txt, .pmf and .clog
 
 - `mplhelpers`  graphical interface for *mPIXdaq* control with  matplotlib
@@ -724,9 +725,9 @@ class frameAnalyzer:
         (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) 
       with cluster properties
 
-    Helper functions to store analysis results are included as static methods
+    Results are stored in files by class clusterWriter in module fileio.
 
-    Another static method, cluster_summary() is particularly useful for on-line
+    A static method, get_cluster_summary() is particularly useful for on-line
     monitoring of incoming data and provides a summary of the properties
     of clusters in a pixel frame, returning
       - n_clusters: number of multi-pixel clusters
@@ -758,6 +759,36 @@ class frameFile:
       - meta: dictionary with meta data (meta_data, deviceInfo, badPixels); only contained
         in files in yaml format, empty for all others
       - npx: number of pixels per row
+    """
+```
+
+```
+class frameWriter:
+    """Write pixel frames to file
+
+    Supported formats:
+
+      - .npy: 2d frames, requires package npy_append_array
+      - .yml (also used for all other extensions): list of [pixel index, energy] per frame
+
+    Args:
+      - filename: name of output file, extension .yml is added if there is none
+      - info: dictionary with run and device conditions, see function run_info()
+    """
+```
+
+```
+class clusterWriter:
+    """Write clusters found by class analysis.frameAnalyzer to file
+
+    Supported formats:
+
+      - .yml: cluster properties and list of [pixel index, energy] per cluster
+      - .csv: cluster properties only
+
+    Args:
+      - filename: name of output file, extension .yml is added if there is none
+      - info: dictionary with run and device conditions, see function run_info()
     """
 ```
 

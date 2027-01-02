@@ -606,8 +606,9 @@ Die Komponenten, Klassen und Skripte des Pakets sind:
     - Klasse `frameAnalyzer`
     - Funktion `classify` mit der Auswahl von ɑ-, β-, γ- und µ-Signaturen für Live-Anzeige und Offline-Analyse
 
-- `fileio` Zugriff auf Eingabedateien aller unterstützten Formate, auch komprimiert (.gz oder .zip)
+- `fileio` Lesen und Schreiben von Dateien aller unterstützten Formate, Eingabe auch komprimiert (.gz oder .zip)
     - Klasse `frameFile` zum Einlesen von Pixel-Frames, verwendet von `runDAQ` und `frameReader`
+    - Klassen `frameWriter` und `clusterWriter` zum Speichern von Pixel-Frames und Clustern, verwendet von `runDAQ`
     - Klasse `fileDecoders` zur Dekodierung der Formate mPIXdaq .yml sowie Advacam .txt, .pmf und .clog
 
 - `mplhelpers`  grafische Oberfläche zur Steuerung von *mPIXdaq* mit matplotlib
@@ -755,9 +756,9 @@ class frameAnalyzer:
         (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn) 
       with cluster properties
 
-    Helper functions to store analysis results are included as static methods
+    Results are stored in files by class clusterWriter in module fileio.
 
-    Another static method, cluster_summary() is particularly useful for on-line
+    A static method, get_cluster_summary() is particularly useful for on-line
     monitoring of incoming data and provides a summary of the properties
     of clusters in a pixel frame, returning
       - n_clusters: number of multi-pixel clusters
@@ -789,6 +790,36 @@ class frameFile:
       - meta: dictionary with meta data (meta_data, deviceInfo, badPixels); only contained
         in files in yaml format, empty for all others
       - npx: number of pixels per row
+    """
+```
+
+```
+class frameWriter:
+    """Write pixel frames to file
+
+    Supported formats:
+
+      - .npy: 2d frames, requires package npy_append_array
+      - .yml (also used for all other extensions): list of [pixel index, energy] per frame
+
+    Args:
+      - filename: name of output file, extension .yml is added if there is none
+      - info: dictionary with run and device conditions, see function run_info()
+    """
+```
+
+```
+class clusterWriter:
+    """Write clusters found by class analysis.frameAnalyzer to file
+
+    Supported formats:
+
+      - .yml: cluster properties and list of [pixel index, energy] per cluster
+      - .csv: cluster properties only
+
+    Args:
+      - filename: name of output file, extension .yml is added if there is none
+      - info: dictionary with run and device conditions, see function run_info()
     """
 ```
 

@@ -21,7 +21,14 @@ from matplotlib.colors import LogNorm
 from scipy.stats import sigmaclip
 
 from .analysis import classify, frameAnalyzer
-from .fileio import fileDecoders, frameFile, open_file, split_suffix  # noqa: F401  (fileDecoders for compatibility)
+from .fileio import (
+    cluster_keys,
+    clusterWriter,
+    fileDecoders,  # noqa: F401  (for compatibility)
+    frameFile,
+    open_file,
+    split_suffix,
+)
 
 
 def pxl2map(pxlist):
@@ -581,13 +588,13 @@ class frameReader(clusterReader):
                 if clusters is None:
                     self.empty_times.append(round(timestamp, 3))
                     continue
-                records += [frameAna.cluster_record(timestamp, _c) for _c in clusters]
+                records += [clusterWriter.cluster_record(timestamp, _c) for _c in clusters]
                 frame1d = frame.reshape(-1)
                 pixels += [np.column_stack((_idx, frame1d[_idx])).tolist() for _idx in pixel_indices]
         if len(records) == 0:
             sys.exit(f"!!! no clusters found in {self.n_frames} frames - exiting!")
 
-        self.df = pd.DataFrame(data=records, columns=frameAnalyzer.keys)
+        self.df = pd.DataFrame(data=records, columns=cluster_keys)
         self.df['pixels'] = pixels
         self._add_features()
 

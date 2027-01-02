@@ -9,8 +9,9 @@ This module depends neither on the miniPIX device nor on graphics.
 from typing import ClassVar
 
 import numpy as np
-import yaml
 from scipy import ndimage
+
+from .fileio import cluster_keys
 
 
 def classify(
@@ -69,25 +70,7 @@ def classify(
 
 class frameAnalyzer:
     # names of cluster properties in files
-    keys: ClassVar[list[str]] = [
-        "time",
-        "x_mean",
-        "y_mean",
-        "n_pix",
-        "energy",
-        "e_mx",
-        "x_mn",
-        "y_mn",
-        "w",
-        "h",
-        "var_mx",
-        "var_mn",
-        "angle",
-        "xE_mean",
-        "yE_mean",
-        "varE_mx",
-        "varE_mn",
-    ]
+    keys: ClassVar[list[str]] = cluster_keys
 
     def __init__(self, npx_x=256):
         """Analyze frame data and produce a list of cluster objects,
@@ -103,7 +86,7 @@ class frameAnalyzer:
             (x, y), n_pix, energy, e_mx, (x_mn, y_mn, w, h), (var_mx, var_mn), angle, (xEm, yEm), (varE_mx, varE_mn)
           with cluster properties
 
-        Helper functions to store analysis results are included as static methods
+        Results are stored in files by class clusterWriter in module fileio.
 
         Another static method, cluster_summary() is particularly useful for on-line
         monitoring of incoming data and provides a summary of the properties
@@ -291,99 +274,6 @@ class frameAnalyzer:
             (varE_mx, varE_mn),
         )
         return pixel_indices, pixel_properties
-
-    # helper functions to store analyis results
-    @staticmethod
-    def write_csv(file, timestamp, clusters):
-        """Write properites of all clusters in frame to csv file"""
-        if clusters is None:
-            print(f"{timestamp:.3f}", file=file)
-            return
-
-        for _xym, _npix, _energy, _e_mx, _bbox, _var, _angle, _xyEm, _varE in clusters:
-            if _npix == 0:
-                return
-            print(
-                f"{timestamp:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}, {_e_mx:.1f}"
-                + f", {_bbox[0]:.1f}, {_bbox[1]:.1f}, {_bbox[2]:.1f}, {_bbox[3]:.1f}"
-                + f", {_var[0]:.3f}, {_var[1]:.3f}, {_angle:.3f}"
-                + f", {_xyEm[0]:.2f}, {_xyEm[1]:.2f}, {_varE[0]:.3f}, {_varE[1]:.3f}",
-                file=file,
-            )
-
-    @staticmethod
-    def cluster_record(timestamp, cluster):
-        """Create list of rounded cluster properties, as stored in files
-
-        Args:
-          timestamp: recording time of frame
-          cluster: tuple with cluster properties from cluster_properties()
-
-        Returns: list of properties in the order given by frameAnalyzer.keys
-        """
-        _xym, _npix, _energy, _e_mx, _bbox, _var, _angle, _xyEm, _varE = cluster
-        return [
-            round(timestamp, 3),
-            round(float(_xym[0]), 2),
-            round(float(_xym[1]), 2),
-            _npix,
-            round(float(_energy), 1),
-            round(float(_e_mx), 1),
-            int(_bbox[0]),
-            int(_bbox[1]),
-            int(_bbox[2]),
-            int(_bbox[3]),
-            round(float(_var[0]), 3),
-            round(float(_var[1]), 3),
-            round(float(_angle), 3),
-            round(float(_xyEm[0]), 2),
-            round(float(_xyEm[1]), 2),
-            round(float(_varE[0]), 3),
-            round(float(_varE[1]), 3),
-        ]
-
-    @staticmethod
-    def write_clusters(file, timestamp, frame, clusters, clustered_pixels):
-        """Write properites of clusters in frame including pixel indices
-
-        Args:
-          file: file handle
-          timestamp: recording time of frame
-          fram: 1d numpy array with frame data
-          clusters: cluster properties
-          clustered_pixes:  list of list with indices of pixels belonging to each cluster
-
-        Output:
-          a yaml record per cluster
-            [[list of cluster propertes ], [list of [pixel index, energy] pairs belonging to cluster]
-          written to output file
-        """
-
-        if clusters is None:  # output empty frame
-            print(' - ' + f"[[{round(timestamp, 3)}], []]\n", file=file)
-            return
-
-        #  else write cluster summary and pixel list
-        for _i, _l in enumerate(clustered_pixels):
-            if clusters[_i][1] == 0:  # no pixels
-                continue
-            _c_props = frameAnalyzer.cluster_record(timestamp, clusters[_i])
-            # concatenate cluster properties and list with [pixel, energy] values
-            print(
-                ' - ' + yaml.dump([_c_props] + [np.column_stack((_l, frame[_l])).tolist()], default_flow_style=True),
-                file=file,
-            )
-
-    @staticmethod
-    def write_csvheader(file):
-        """Write csv header line to file"""
-        file.write(','.join(frameAnalyzer.keys) + '\n')
-
-    @staticmethod
-    def write_clusterheader(file):
-        """Write header for cluster data to file"""
-        print("# format of list entry with cluster properties:", file=file)
-        print("keys: ", yaml.dump(frameAnalyzer.keys, default_flow_style=True), file=file)
 
     @staticmethod
     def get_cluster_summary(pixel_clusters):

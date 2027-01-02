@@ -60,11 +60,10 @@ import matplotlib.pyplot as plt
 #
 # special package requirements
 import numpy as np
-import yaml
 from matplotlib.widgets import Button
 
 from .analysis import classify, frameAnalyzer
-from .fileio import frameFile
+from .fileio import clusterWriter, frameFile, frameWriter, read_badpixels, run_info
 from .mpixhelpers import shmManager
 from .mplhelpers import bhist, scatterplot
 
@@ -110,12 +109,6 @@ def import_pixet():
     pypixet = importlib.import_module(advacam_libs + ".pypixet", package=__package__)
     pixetVersion = importlib.import_module(advacam_libs + ".pixetVersion", package=__package__).pixetVersion
     print(f"*==* pypixet vers. {pixetVersion} for platform {mach}, architecture {arch} on system {syst}")
-
-
-# function for conditional import from npy_append_array
-def import_npy_append_array():
-    global NpyAppendArray
-    NpyAppendArray = importlib.import_module("npy_append_array").NpyAppendArray
 
 
 #
@@ -963,7 +956,8 @@ class runDAQ:
             _fn = os.path.join(os.path.dirname(os.path.realpath(__file__)), self.read_filename)
             if os.path.exists(_fn):
                 self.read_filename = _fn
-        self.cluster_filename = args.writefile if args.writefile != '' else None
+        # (exit here if format of cluster file is not supported)
+        self.cluster_filename = clusterWriter.check_filename(args.writefile) if args.writefile != '' else None
         self.fname_badpixels = args.badpixels
         self.acq_time = args.acq_time
         self.n_overlay = args.overlay
@@ -973,7 +967,6 @@ class runDAQ:
         self.emx_cut = args.emx_cut
         self.run_time = args.time
         self.prescale_analysis = args.prescale
-        self.write_mode = "list"  # write pixel list, alternative "2d"
 
         # set global daq parameters
         if self.read_filename is None:
@@ -994,11 +987,6 @@ class runDAQ:
         mpixControl.daqSettings['acq_time'] = self.acq_time
 
         mpixControl.kbd_control = not args.nkbdControl  # keyboard control
-
-        # - conditional import
-        if self.out_filename is not None and '.npy' in self.out_filename:
-            # data recording with npy_append_array()
-            import_npy_append_array()
 
         if self.verbosity > 0:
             print(f"\n*==* script {sys.argv[0]} executing in working directory {self.wd_path}")
@@ -1023,7 +1011,7 @@ class runDAQ:
                 bpix_fn = f"{mpixControl.get_id()}_badpixels.txt"
                 # bpix_fn = f"sn{mpixControl.get_sn()}_badpixels.txt"
                 if mpixControl.badpixel_list is None and os.path.exists(bpix_fn):
-                    mpixControl.badpixel_list = np.loadtxt(bpix_fn, dtype=np.int32).tolist()
+                    mpixControl.badpixel_list = read_badpixels(bpix_fn)
                     print(f"*==* list of {len(mpixControl.badpixel_list)} bad pixels from file {bpix_fn}")
                 self.npx = self.daq.npx
                 self.unit = "(keV)" if self.daq.dev.hasCalibration() else "ToT (µs)"
@@ -1054,88 +1042,28 @@ class runDAQ:
         # user-specified bad pixels (overrides other input sources);
         #   must be set before writing headers of output files
         if self.fname_badpixels != '':
-            mpixControl.badpixel_list = np.loadtxt(self.fname_badpixels, dtype=np.int32).tolist()
+            mpixControl.badpixel_list = read_badpixels(self.fname_badpixels)
             print("*==* list of bad pixels from file ", self.fname_badpixels)
 
         self.acq_count = mpixControl.daqSettings['acq_count']
+        info = run_info(
+            self.acq_time, self.acq_count, self.npx, mpixControl.deviceInfo, badpixels=mpixControl.badpixel_list
+        )
         # file to save raw frame data
-        self.out_file_yml = None
-        self.out_file_npy = None
+        self.frame_writer = None
         if self.out_filename is not None:
-            write_suffix = pathlib.Path(self.out_filename).suffix
-            if write_suffix == '.npy':
-                self.write_mode = "2d"
-                self.out_file_npy = self.out_filename
-            else:
-                self.write_mode = "list"
-                if write_suffix == '':
-                    self.out_filename = self.out_filename + ".yml"
-                self.out_file_yml = open(self.out_filename, "w", buffering=8192)
-                print("--- #frame data", file=self.out_file_yml)  # header line
-                meta_dict = {
-                    "meta_data": {
-                        "acq_time": self.acq_time,
-                        "acq_count": self.acq_count,
-                        "npixels_x": self.npx,
-                        "npixels_y": self.npx,
-                        "time": time.asctime(),
-                    }
-                }
-                print(yaml.dump(meta_dict), file=self.out_file_yml)
-                sensor_dict = {"deviceInfo": mpixControl.deviceInfo}
-                print(yaml.dump(sensor_dict), file=self.out_file_yml)
-                if mpixControl.badpixel_list is not None:
-                    print(
-                        "badPixels:\n",
-                        yaml.dump(mpixControl.badpixel_list, default_flow_style=True),
-                        file=self.out_file_yml,
-                    )
-                # tag for data blocks
-                print("frame_data:", file=self.out_file_yml)
-            mpixControl.frame_filename = self.out_filename
+            self.frame_writer = frameWriter(self.out_filename, info)
+            mpixControl.frame_filename = self.out_filename = self.frame_writer.filename
             if self.verbosity > 0:
                 print("*==* writing raw frames to file " + self.out_filename)
 
         # file to save cluster data from processed frames
-        self.csvfile = None
-        self.clusterfile = None
+        self.cluster_writer = None
         if self.cluster_filename is not None:
-            fn = None
-            _suffix = pathlib.Path(self.cluster_filename).suffix
-            if _suffix == '' or _suffix == '.yml':
-                fn = self.cluster_filename + '.yml' if _suffix == '' else self.cluster_filename
-                self.clusterfile = open(fn, "w", buffering=8192)
-                print("--- #cluster data", file=self.clusterfile)  # header line
-                frameAnalyzer.write_clusterheader(self.clusterfile)
-                meta_dict = {
-                    "meta_data": {
-                        "acq_time": self.acq_time,
-                        "acq_count": self.acq_count,
-                        "npixels_x": self.npx,
-                        "npixels_y": self.npx,
-                        "time": time.asctime(),
-                    }
-                }
-                print(yaml.dump(meta_dict), file=self.clusterfile)
-                sensor_dict = {"deviceInfo": mpixControl.deviceInfo}
-                print(yaml.dump(sensor_dict), file=self.clusterfile)
-                if mpixControl.badpixel_list is not None:
-                    print(
-                        "badPixels:\n",
-                        yaml.dump(mpixControl.badpixel_list, default_flow_style=True),
-                        file=self.clusterfile,
-                    )
-                # tag for data blocks
-                print("cluster_data:", file=self.clusterfile)
-            elif _suffix == '.csv':
-                fn = self.cluster_filename
-                self.csvfile = open(fn, "w", buffering=8192)
-                frameAnalyzer.write_csvheader(self.csvfile)
-            else:
-                print("!!! unkown file format to store cluster data", _suffix)
-            mpixControl.cluster_filename = fn
-            if fn is not None and self.verbosity > 0:
-                print("*==* writing clusters to file " + fn)
+            self.cluster_writer = clusterWriter(self.cluster_filename, info)
+            mpixControl.cluster_filename = self.cluster_filename
+            if self.verbosity > 0:
+                print("*==* writing clusters to file " + self.cluster_filename)
 
         # set-up frame analyzer
         self.frameAna = frameAnalyzer(mpixControl.deviceInfo["width"])
@@ -1314,29 +1242,18 @@ class runDAQ:
                         frame[mpixControl.badpixel_list] = -1
 
                 # store frame data
-                if self.out_file_yml is not None:
-                    pixel_idxs = np.argwhere(frame > 0)
-                    print(
-                        '  - '
-                        + yaml.dump(np.column_stack((pixel_idxs, frame[pixel_idxs])).tolist(), default_flow_style=True),
-                        file=self.out_file_yml,
-                    )
-                elif self.out_file_npy is not None:
-                    # write 2d frame to file in .npy format
-                    with NpyAppendArray(self.out_file_npy) as npa:
-                        npa.append(np.array([frame2d]))
+                if self.frame_writer is not None:
+                    self.frame_writer.write(frame2d)
 
                 # further process (subset of) frames (given by prescaling factor)
                 do_processing = (self.prescale_analysis == 0) or (i_frame - 1) % self.prescale_analysis == 0
 
                 # analyze frame if writing to cluster file or for prescaled fraction of events
-                if do_processing or self.cluster_filename is not None:
+                if do_processing or self.cluster_writer is not None:
                     clusters, clustered_pixels = self.frameAna(frame2d)
                     # store analysis results (if requested)
-                    if self.csvfile is not None:
-                        self.frameAna.write_csv(self.csvfile, timestamp, clusters)
-                    if self.clusterfile is not None:
-                        self.frameAna.write_clusters(self.clusterfile, timestamp, frame, clusters, clustered_pixels)
+                    if self.cluster_writer is not None:
+                        self.cluster_writer.write(timestamp, frame2d, clusters, clustered_pixels)
 
                 # animated visualization for prescaled fraction of events
                 if do_processing:
@@ -1385,29 +1302,13 @@ class runDAQ:
             else:  #  reading from file, close it
                 self.infile.close()
 
-            # write ond-of-run record and close all output files
-            eor_dict = {
-                "eor_data": {"Nframes": i_frame, "Twall": round(self.dt_active, 1), "Talive": round(self.dt_alive, 1)}
-            }
-            if self.out_file_yml is not None:
-                print(yaml.dump(eor_dict), file=self.out_file_yml)
-                print("... #end", file=self.out_file_yml)  # footer line
-                self.out_file_yml.flush()
-                self.out_file_yml.close()
-                if self.verbosity > 1:
-                    print("*== yml output file closed")
-            if self.csvfile is not None:
-                self.csvfile.flush()
-                self.csvfile.close()
-                if self.verbosity > 1:
-                    print("*== csv output file closed")
-            if self.clusterfile is not None:
-                print(yaml.dump(eor_dict), file=self.clusterfile)
-                print("... #end", file=self.clusterfile)  # footer line
-                self.clusterfile.flush()
-                self.clusterfile.close()
-                if self.verbosity > 1:
-                    print("*== cluster output file closed")
+            # write end-of-run record and close all output files
+            eor_data = {"Nframes": i_frame, "Twall": round(self.dt_active, 1), "Talive": round(self.dt_alive, 1)}
+            for writer in (self.frame_writer, self.cluster_writer):
+                if writer is not None:
+                    writer.close(eor_data)
+                    if self.verbosity > 1:
+                        print("*== output file closed: " + writer.filename)
 
             time.sleep(1.5)  # give time for processes to finish
             if not mpixControl.from_file:

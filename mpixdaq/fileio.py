@@ -11,12 +11,34 @@ This module depends neither on the miniPIX device nor on graphics.
 import gzip
 import re
 import sys
+import time
 import zipfile
 from pathlib import Path
 from typing import ClassVar
 
 import numpy as np
 import yaml
+
+# names of cluster properties in files
+cluster_keys = [
+    "time",
+    "x_mean",
+    "y_mean",
+    "n_pix",
+    "energy",
+    "e_mx",
+    "x_mn",
+    "y_mn",
+    "w",
+    "h",
+    "var_mx",
+    "var_mn",
+    "angle",
+    "xE_mean",
+    "yE_mean",
+    "varE_mx",
+    "varE_mn",
+]
 
 
 def split_suffix(filename):
@@ -45,6 +67,11 @@ def open_file(filename):
                 sys.exit(f"!!! no {file_format} file found in archive {filename} - exiting!")
             return zf.open(names[0])  # (archive remains open until this file is closed)
     return open(filename, 'rb')
+
+
+def read_badpixels(filename):
+    """read list of indices of bad pixels from text file"""
+    return np.loadtxt(filename, dtype=np.int32, ndmin=1).tolist()
 
 
 class fileDecoders:
@@ -310,3 +337,208 @@ class frameFile:
             sys.exit(f"!!! unexpected shape {data.shape} of array, expected (n_frames, 256, 256) - exiting!")
         self.npx = data.shape[2]
         self._frames = (np.rint(_f).astype(np.int32, order='C') for _f in data)
+
+
+def run_info(acq_time, acq_count, npx, device_info, badpixels=None):
+    """collect information on run and device conditions for headers of output files
+
+    Args:
+      - acq_time: exposure time per frame in s
+      - acq_count: number of overlaid or successively read frames
+      - npx: number of pixels per row
+      - device_info: dictionary with properties of device
+      - badpixels: list of indices of bad pixels or None
+    """
+    info = {
+        "meta_data": {
+            "acq_time": acq_time,
+            "acq_count": acq_count,
+            "npixels_x": npx,
+            "npixels_y": npx,
+            "time": time.asctime(),
+        },
+        "deviceInfo": device_info,
+    }
+    if badpixels is not None:
+        info["badPixels"] = badpixels
+    return info
+
+
+def _write_yml_header(file, info):
+    """write information from run_info() to yaml file"""
+    for _k in ("meta_data", "deviceInfo"):
+        print(yaml.dump({_k: info[_k]}), file=file)
+    if "badPixels" in info:
+        print("badPixels:\n", yaml.dump(info["badPixels"], default_flow_style=True), file=file)
+
+
+def _write_yml_footer(file, eor_data):
+    """write end-of-run record to yaml file"""
+    print(yaml.dump({"eor_data": eor_data}), file=file)
+    print("... #end", file=file)
+
+
+class frameWriter:
+    """Write pixel frames to file
+
+    Supported formats:
+
+      - .npy: 2d frames, requires package npy_append_array
+      - .yml (also used for all other extensions): list of [pixel index, energy] per frame
+
+    Args:
+      - filename: name of output file, extension .yml is added if there is none
+      - info: dictionary with run and device conditions, see function run_info()
+    """
+
+    def __init__(self, filename, info):
+        self.file = None
+        suffix = Path(filename).suffix
+        self.filename = filename + '.yml' if suffix == '' else filename
+        if suffix == '.npy':
+            from npy_append_array import NpyAppendArray  # only needed for this format
+
+            self._npy_append_array = NpyAppendArray
+        else:
+            self.file = open(self.filename, "w", buffering=8192)  # noqa: SIM115  (remains open during run)
+            print("--- #frame data", file=self.file)
+            _write_yml_header(self.file, info)
+            print("frame_data:", file=self.file)  # tag for data blocks
+
+    def write(self, frame2d):
+        """write 2d frame"""
+        if self.file is None:
+            with self._npy_append_array(self.filename) as npa:
+                npa.append(np.array([frame2d]))
+            return
+        frame = frame2d.reshape(-1)
+        pixel_idxs = np.argwhere(frame > 0)
+        pixel_list = np.column_stack((pixel_idxs, frame[pixel_idxs])).tolist()
+        print('  - ' + yaml.dump(pixel_list, default_flow_style=True), file=self.file)
+
+    def close(self, eor_data):
+        """write end-of-run record (dictionary) and close file"""
+        if self.file is not None:
+            _write_yml_footer(self.file, eor_data)
+            self.file.close()
+
+
+class clusterWriter:
+    """Write clusters found by class analysis.frameAnalyzer to file
+
+    Supported formats:
+
+      - .yml: cluster properties and list of [pixel index, energy] per cluster
+      - .csv: cluster properties only
+
+    Args:
+      - filename: name of output file, extension .yml is added if there is none
+      - info: dictionary with run and device conditions, see function run_info()
+    """
+
+    formats: ClassVar[set[str]] = {'.yml', '.csv'}
+
+    @classmethod
+    def check_filename(cls, filename):
+        """return name of output file including extension, exit if format is not supported"""
+        suffix = Path(filename).suffix
+        if suffix == '':
+            return filename + '.yml'
+        if suffix not in cls.formats:
+            sys.exit(f"!!! unknown file format {suffix} to store cluster data, use .yml or .csv - exiting!")
+        return filename
+
+    def __init__(self, filename, info):
+        self.filename = self.check_filename(filename)
+        self.is_csv = Path(self.filename).suffix == '.csv'
+        self.file = open(self.filename, "w", buffering=8192)  # noqa: SIM115  (remains open during run)
+        if self.is_csv:
+            self.file.write(','.join(cluster_keys) + '\n')
+        else:
+            print("--- #cluster data", file=self.file)
+            print("# format of list entry with cluster properties:", file=self.file)
+            print("keys: ", yaml.dump(cluster_keys, default_flow_style=True), file=self.file)
+            _write_yml_header(self.file, info)
+            print("cluster_data:", file=self.file)  # tag for data blocks
+
+    def write(self, timestamp, frame2d, clusters, clustered_pixels):
+        """Write properties of all clusters in frame
+
+        Args:
+          - timestamp: recording time of frame
+          - frame2d: 2d frame
+          - clusters: list of tuples with cluster properties, None for empty frames
+          - clustered_pixels: list of lists with indices of pixels belonging to each cluster
+        """
+        if self.is_csv:
+            self._write_csv(timestamp, clusters)
+        else:
+            self._write_yml(timestamp, frame2d.reshape(-1), clusters, clustered_pixels)
+
+    def close(self, eor_data):
+        """write end-of-run record (dictionary, only for .yml) and close file"""
+        if not self.is_csv:
+            _write_yml_footer(self.file, eor_data)
+        self.file.close()
+
+    @staticmethod
+    def cluster_record(timestamp, cluster):
+        """Create list of rounded cluster properties, as stored in files
+
+        Args:
+          timestamp: recording time of frame
+          cluster: tuple with cluster properties from frameAnalyzer.cluster_properties()
+
+        Returns: list of properties in the order given by cluster_keys
+        """
+        _xym, _npix, _energy, _e_mx, _bbox, _var, _angle, _xyEm, _varE = cluster
+        return [
+            round(timestamp, 3),
+            round(float(_xym[0]), 2),
+            round(float(_xym[1]), 2),
+            _npix,
+            round(float(_energy), 1),
+            round(float(_e_mx), 1),
+            int(_bbox[0]),
+            int(_bbox[1]),
+            int(_bbox[2]),
+            int(_bbox[3]),
+            round(float(_var[0]), 3),
+            round(float(_var[1]), 3),
+            round(float(_angle), 3),
+            round(float(_xyEm[0]), 2),
+            round(float(_xyEm[1]), 2),
+            round(float(_varE[0]), 3),
+            round(float(_varE[1]), 3),
+        ]
+
+    def _write_csv(self, timestamp, clusters):
+        """write one line per cluster, only the time stamp for empty frames"""
+        if clusters is None:
+            print(f"{timestamp:.3f}", file=self.file)
+            return
+
+        for _xym, _npix, _energy, _e_mx, _bbox, _var, _angle, _xyEm, _varE in clusters:
+            if _npix == 0:
+                return
+            print(
+                f"{timestamp:.3f}, {_xym[0]:.2f}, {_xym[1]:.2f}, {_npix}, {_energy:.1f}, {_e_mx:.1f}"
+                + f", {_bbox[0]:.1f}, {_bbox[1]:.1f}, {_bbox[2]:.1f}, {_bbox[3]:.1f}"
+                + f", {_var[0]:.3f}, {_var[1]:.3f}, {_angle:.3f}"
+                + f", {_xyEm[0]:.2f}, {_xyEm[1]:.2f}, {_varE[0]:.3f}, {_varE[1]:.3f}",
+                file=self.file,
+            )
+
+    def _write_yml(self, timestamp, frame, clusters, clustered_pixels):
+        """write a yaml record per cluster:
+        [[list of cluster properties], [list of [pixel index, energy] pairs belonging to cluster]]
+        """
+        if clusters is None:  # empty frame
+            print(' - ' + f"[[{round(timestamp, 3)}], []]\n", file=self.file)
+            return
+
+        for _cluster, _l in zip(clusters, clustered_pixels):
+            if _cluster[1] == 0:  # no pixels
+                continue
+            record = [self.cluster_record(timestamp, _cluster), np.column_stack((_l, frame[_l])).tolist()]
+            print(' - ' + yaml.dump(record, default_flow_style=True), file=self.file)
