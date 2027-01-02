@@ -1,8 +1,5 @@
 """matplotlib helper functions"""
 
-import os
-
-os.environ["QT_QPA_PLATFORM"] = "xcb"  # avoid wayland complaints
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np

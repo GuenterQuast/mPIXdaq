@@ -16,11 +16,9 @@ All functionality is provided by class frameReader() and its base class clusterR
 from package mpixdaq.mpixhelpers; see there for a description of formats, cuts and methods.
 """
 
-import os
-from mpixdaq.mpixhelpers import frameReader
-
-os.environ["QT_QPA_PLATFORM"] = "xcb"  # avoid wayland complaints
 import matplotlib.pyplot as plt
+
+from mpixdaq.mpixhelpers import frameReader
 
 if __name__ == "__main__":  # ------------------------------------------------------------------------
     # instantiate file reader

@@ -6,10 +6,9 @@
 # the most authoritative and comprehensive source today is:
 #     https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html
 
-import os
 
-os.environ["QT_QPA_PLATFORM"] = "xcb"  # avoid wayland complaints
 import matplotlib.pyplot as plt
+
 import mpixdaq.physics_tools as pt
 
 if __name__ == "__main__":  # -------------------------------------------------

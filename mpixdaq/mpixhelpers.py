@@ -8,13 +8,11 @@
 """
 
 import argparse
-import os
 import sys
 from multiprocessing import shared_memory
 from pathlib import Path
 from typing import ClassVar
 
-os.environ["QT_QPA_PLATFORM"] = "xcb"  # avoid wayland complaints
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd

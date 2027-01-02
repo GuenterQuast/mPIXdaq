@@ -54,7 +54,6 @@ from queue import Empty
 from threading import Thread
 from typing import ClassVar
 
-os.environ["QT_QPA_PLATFORM"] = "xcb"  # avoid wayland complaints
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 
