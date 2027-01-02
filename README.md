@@ -297,22 +297,22 @@ overheads take about 12 to 25 ms per frame, depending on the computer used,
 and hardly depend on the exposure time. In practice, this means that about 
 20 to 27 frames/s of 25 ms exposure time each can be transferred at a read-out 
 dead-time of 50% to 30%. The script `analysis/mpix_deadtime.py` can be used 
-to measure the values for a given system. The number of objects per frame should not exceed about 
-100 in oder to avoid overlapping clusters. So, in practice, signatures
-of 2000 particles/s can be handled, which is clearly sufficient for most 
-laboratory experiments with rather weak radioactive sources that comply 
-with radiation protection regulations. 
+to measure the values for a given system. The number of objects per frame 
+should not exceed about 100 in oder to avoid overlapping clusters. 
+So, in practice, signatures of 2000 particles/s can be handled, which is 
+clearly sufficient for most laboratory experiments with rather weak radioactive 
+sources that comply with radiation protection regulations. 
 
 Read-out of the miniPIX is fastest in callback mode, when the driver 
 is initialized to call a function for data retrieval whenever a new 
 frame is ready to be transferred. Thus only one initialization step is 
-necessary to receive many successive frames. The exposure time of of
+necessary to receive many successive frames. The exposure time of
 them is given by the value of *acq_time*. This readout mode is
 automatically selected for exposure times less than 0.5 s. 
 
 
 To achieve maximum read-out speed in high-rate scenarios, real-time  
-analysis can be pre-scaled woth the `-p` option, i.e. start data-acquisition 
+analysis can be pre-scaled with the `-p` option, i.e. start data-acquisition 
 with the command: 
 
 > `run_mPIXdaq -a 0.025 -p10 -o1`
