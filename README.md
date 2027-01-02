@@ -293,9 +293,11 @@ and displayed:
 
 In high-rate scenarios exceeding 100 particles/s the read-out efficiency
 for the miniPIX becomes a concern. The USB 2 transfer and initialization 
-overheads take about 25 ms per frame. In practice, this means that about 
-20 frames/s of 25 ms exposure time each can be transferred at a read-out 
-dead-time of 50%. The number of objects per frame should not exceed about 
+overheads take about 12 to 25 ms per frame, depending on the computer used,
+and hardly depend on the exposure time. In practice, this means that about 
+20 to 27 frames/s of 25 ms exposure time each can be transferred at a read-out 
+dead-time of 50% to 30%. The script `analysis/mpix_deadtime.py` can be used 
+to measure the values for a given system. The number of objects per frame should not exceed about 
 100 in oder to avoid overlapping clusters. So, in practice, signatures
 of 2000 particles/s can be handled, which is clearly sufficient for most 
 laboratory experiments with rather weak radioactive sources that comply 
