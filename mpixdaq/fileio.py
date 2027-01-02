@@ -339,6 +339,39 @@ class frameFile:
         self._frames = (np.rint(_f).astype(np.int32, order='C') for _f in data)
 
 
+def has_clusters(filename):
+    """check whether file is in yaml format and contains clusters"""
+    if split_suffix(filename)[0] not in frameFile.yaml_formats:
+        return False
+    with open_file(filename) as f:
+        for _l in f:
+            if _l.startswith(b"cluster_data"):
+                return True
+            if _l.startswith(b"frame_data:"):
+                break
+    return False
+
+
+def read_clusters(filename):
+    """read file in yaml format with clusters, as written by class clusterWriter
+
+    Returns:
+
+      - data: dictionary with complete contents of file (keys, meta_data, deviceInfo, cluster_data ...)
+      - properties: list of cluster properties in the order given by data['keys'];
+        entries of empty frames only contain the time stamp and are filled up with NaN
+      - pixels: list of [pixel index, energy] pairs per cluster
+    """
+    with open_file(filename) as f:
+        data = yaml.load(f, Loader=yaml.CSafeLoader)  # safe: no code execution
+    if 'cluster_data' not in data:
+        sys.exit("!!! no cluster data found in file - exiting!")
+    n_keys = len(data['keys'])
+    properties = [_c[0] + (n_keys - len(_c[0])) * [np.nan] for _c in data['cluster_data']]
+    pixels = [_c[1] for _c in data['cluster_data']]
+    return data, properties, pixels
+
+
 def run_info(acq_time, acq_count, npx, device_info, badpixels=None):
     """collect information on run and device conditions for headers of output files
 

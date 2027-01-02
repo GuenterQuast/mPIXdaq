@@ -88,7 +88,7 @@ class frameAnalyzer:
 
         Results are stored in files by class clusterWriter in module fileio.
 
-        Another static method, cluster_summary() is particularly useful for on-line
+        A static method, get_cluster_summary() is particularly useful for on-line
         monitoring of incoming data and provides a summary of the properties
         of clusters in a pixel frame, returning
             - n_clusters: number of multi-pixel clusters

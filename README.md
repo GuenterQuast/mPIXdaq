@@ -585,6 +585,7 @@ The components, classes and scripts of the package are
 - `fileio` reading and writing of files in all supported formats, input also compressed (.gz or .zip)
     - class `frameFile` to read pixel frames, used by `runDAQ` and `frameReader`
     - classes `frameWriter` and `clusterWriter` to store pixel frames and clusters, used by `runDAQ`
+    - function `read_clusters` to read files with clusters, used by `clusterReader`
     - class `fileDecoders` to decode the formats mPIXdaq .yml and Advacam .txt, .pmf and .clog
 
 - `mplhelpers`  graphical interface for *mPIXdaq* control with  matplotlib

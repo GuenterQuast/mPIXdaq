@@ -16,7 +16,6 @@ from typing import ClassVar
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import yaml
 from matplotlib.colors import LogNorm
 from scipy.stats import sigmaclip
 
@@ -26,7 +25,8 @@ from .fileio import (
     clusterWriter,
     fileDecoders,  # noqa: F401  (for compatibility)
     frameFile,
-    open_file,
+    has_clusters,
+    read_clusters,
     split_suffix,
 )
 
@@ -197,19 +197,9 @@ class clusterReader:
             self.meta_data = {}
             self.input_dict = None
         elif split_suffix(fn)[0] in frameFile.yaml_formats:  # or from file in yaml format
-            with open_file(fn) as f:
-                self.input_dict = yaml.load(f, Loader=yaml.CSafeLoader)  # safe: no code execution
-            if 'cluster_data' not in self.input_dict:
-                print("!!! no cluster data found in file - exiting!")
-                sys.exit(1)
+            self.input_dict, cluster_properties, pixel_lists = read_clusters(fn)
             self.keys = self.input_dict['keys']
             self.meta_data = self.input_dict["meta_data"]
-            #  get cluster data: 1st is list of cluster properties, 2nd is list of [pixel index, energy] pairs
-            cluster_data = self.input_dict['cluster_data']
-            #  (entries of empty frames only contain the time stamp, fill up with NaN)
-            n_keys = len(self.keys)
-            cluster_properties = [_c[0] + (n_keys - len(_c[0])) * [np.nan] for _c in cluster_data]
-            pixel_lists = [cluster_data[i][1] for i in range(len(cluster_data))]
             self.df = pd.DataFrame(data=cluster_properties, columns=self.keys)
             self.df['pixels'] = pixel_lists
         else:
@@ -516,21 +506,9 @@ class frameReader(clusterReader):
         if self.filename is None:
             sys.exit("!!! no filename given - exiting!")
 
-        if split_suffix(self.filename)[0] == '.csv' or self._has_clusters():
+        if split_suffix(self.filename)[0] == '.csv' or has_clusters(self.filename):
             return super().read_data(pr=pr)
         return self._read_frame_data(pr)
-
-    def _has_clusters(self):
-        """check whether file is in yaml format and contains clusters"""
-        if split_suffix(self.filename)[0] not in frameFile.yaml_formats:
-            return False
-        with open_file(self.filename) as f:
-            for _l in f:
-                if _l.startswith(b"cluster_data"):
-                    return True
-                if _l.startswith(b"frame_data:"):
-                    break
-        return False
 
     def write_csv(self, fn=None):
         """Write cluster features to .csv file

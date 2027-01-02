@@ -609,6 +609,7 @@ Die Komponenten, Klassen und Skripte des Pakets sind:
 - `fileio` Lesen und Schreiben von Dateien aller unterstützten Formate, Eingabe auch komprimiert (.gz oder .zip)
     - Klasse `frameFile` zum Einlesen von Pixel-Frames, verwendet von `runDAQ` und `frameReader`
     - Klassen `frameWriter` und `clusterWriter` zum Speichern von Pixel-Frames und Clustern, verwendet von `runDAQ`
+    - Funktion `read_clusters` zum Lesen von Dateien mit Clustern, verwendet von `clusterReader`
     - Klasse `fileDecoders` zur Dekodierung der Formate mPIXdaq .yml sowie Advacam .txt, .pmf und .clog
 
 - `mplhelpers`  grafische Oberfläche zur Steuerung von *mPIXdaq* mit matplotlib
