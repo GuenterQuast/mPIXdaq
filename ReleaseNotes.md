@@ -96,3 +96,6 @@
   - unexpected errors during data acquisition are now reported with full information (traceback)
   - Linux: Qt graphics uses xcb to avoid wayland warnings, unless QT_QPA_PLATFORM is set by the user
   - code clean-up based on linting with ruff
+
+### changes with respect to 1.2.1rc1
+  - new script analysis/mpix_deadtime.py to measure frame rate and dead time of the miniPIX read-out

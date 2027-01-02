@@ -617,6 +617,7 @@ The components, classes and scripts of the package are
     - `ClusterSummary.py` for reading cluster data and providing a summary
     - `LandauFit.py` for fitting a Landau distribution 
     - `peakFitter.py` to search for and fit a Gaussian to peaks in spectra
+    - `mpix_deadtime.py` to measure the frame rate and dead time of the miniPIX read-out
     - `grun.py` is an argparse GUI-Runner to display and set arguments in a GUI 
        and start scrip execution (for those who struggle with the command line)
 

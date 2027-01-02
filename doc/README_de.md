@@ -646,6 +646,7 @@ Die Komponenten, Klassen und Skripte des Pakets sind:
     - `LandauFit.py` zum Anpassen einer Landau-Verteilung 
     - `peakFitter.py` zum Suchen und Anpassen einer Gauß-Funktion an Peaks 
       in Spektren
+    - `mpix_deadtime.py` zum Messen von Framerate und Totzeit der miniPIX-Auslese
     - `grun.py` ist ein argparse-GUI-Runner zur Anzeige und Einstellung von
       Argumenten in einer grafischen Oberfläche sowie zum Starten von 
       *Python*-Programmen (für jene, die mit der Kommandozeile nicht vertraut
