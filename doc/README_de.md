@@ -303,11 +303,13 @@ wird nur jedes vierte Frame analysiert und angezeigt:
 
 In Hochraten-Szenarien mit mehr als 100 Teilchen/s wird die Ausleseeffizienz 
 des miniPIX zu einem relevanten Faktor. Der USB-2-Transfer und die 
-Initialisierungs-Overheads benötigen je nach verwendetem Rechner etwa 12 bis 
-25 ms pro Frame, nahezu unabhängig von der Belichtungszeit. In der Praxis 
-bedeutet dies, dass etwa 20 bis 27 Frames/s mit je 25 ms Belichtungszeit bei 
-einer Auslese-Totzeit von 50 % bis 30 % übertragen werden können. Mit dem Skript 
-`analysis/mpix_deadtime.py` lassen sich die Werte für das eigene System messen. Die Anzahl der Objekte pro 
+Initialisierungs-Overheads benötigen etwa 20 ms pro Frame, nahezu unabhängig 
+von der Belichtungszeit und vom verwendeten Rechner; die gesamte Zeit pro Frame 
+beträgt also 20 ms + *acq_time*. Das Kopieren der Daten dauert nur 0,2 bis 0,6 ms 
+und ist im Vergleich dazu vernachlässigbar. In der Praxis bedeutet dies, dass 
+etwa 22 Frames/s mit je 25 ms Belichtungszeit bei einer Auslese-Totzeit von etwa 
+45 % übertragen werden können. Mit dem Skript `analysis/mpix_deadtime.py` lassen 
+sich die Werte für das eigene System messen. Die Anzahl der Objekte pro 
 Frame sollte etwa 100 nicht überschreiten, um überlappende Cluster zu 
 vermeiden. In der Praxis können somit Signaturen von 2000 Teilchen/s 
 verarbeitet werden, was für die meisten Laborexperimente mit eher schwachen 
