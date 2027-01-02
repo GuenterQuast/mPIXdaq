@@ -220,7 +220,7 @@ class ArgparseGUI:
         hs = self.root.winfo_screenheight()  # height of the screen
         w, h = win_geom
         x, y = ws // 2 - w // 2, hs // 2 - h // 2  # screen center
-        self.root.geometry('%dx%d+%d+%d' % (w, h, x, y))
+        self.root.geometry(f"{w:d}x{h:d}+{x:d}+{y:d}")
         self.root.minsize(350, 350)
 
         style = ttk.Style(self.root)
@@ -280,7 +280,7 @@ class ArgparseGUI:
                 tab = ttk.Frame(self.notebook, padding=10)
                 self.notebook.add(tab, text=name)
                 self._tab_names.append(name)
-                canvas, scroll_frame = self._make_scrollable(tab)
+                _canvas, scroll_frame = self._make_scrollable(tab)
                 fields = self._build_fields_for(sub_parser, scroll_frame)
                 self.sub_field_groups[name] = fields
         else:
@@ -518,7 +518,6 @@ class ArgparseGUI:
 
         if self.run_callback is not None:
             try:
-                #!                result = self.run_callback(namespace)
                 result = self.run_callback(argv)
                 if result is not None:
                     self._append_output(str(result) + "\n")
@@ -538,7 +537,7 @@ class ArgparseGUI:
         self._append_output(f"Starte: {' '.join(shlex.quote(c) for c in cmd)}\n")
         self.root.update_idletasks()
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = subprocess.run(cmd, check=False, capture_output=True, text=True)
             if proc.stdout:
                 self._append_output(proc.stdout)
             if proc.stderr:

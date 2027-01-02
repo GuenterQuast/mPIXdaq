@@ -1,5 +1,8 @@
 """matplotlib helper functions"""
 
+import os
+
+os.environ["QT_QPA_PLATFORM"] = "xcb"  # avoid wayland complaints
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
@@ -264,7 +267,7 @@ def move_figure(f, x, y):
     """Move figure's upper left corner to pixel (x, y)"""
     backend = mpl.get_backend()
     if backend == "TkAgg":
-        f.canvas.manager.window.wm_geometry("+%d+%d" % (x, y))
+        f.canvas.manager.window.wm_geometry(f"+{x:d}+{y:d}")
     elif backend == "WXAgg":
         f.canvas.manager.window.SetPosition((x, y))
     else:

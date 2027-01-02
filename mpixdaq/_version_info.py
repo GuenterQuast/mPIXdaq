@@ -23,4 +23,4 @@ def _get_version_string():
     """
     version as a string
     """
-    return "%d.%d.%d" % _get_version_tuple() + suffix
+    return f"{major:d}.{minor:d}.{revision:d}" + suffix
