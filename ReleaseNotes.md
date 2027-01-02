@@ -54,7 +54,7 @@
     for short exposure times <0.51 s
   - added total count of alpha, beta and gamma
 
-## towards [1.2.1]
+## towards [1.2.1]  1.2.1rc0 and 1.2.1rc1
   - fixed orientation angle of clusters: 0 = along x-axis, pi/2 = along y-axis
   - live display: single pixels are now counted and histogrammed individually
   - live display: definition of alphas now identical to clusterReader
@@ -82,11 +82,17 @@
   - option -r also finds example data provided with the package, e.g. -r data/BlackForestStone.yml.gz
   - ending mPIXdaq proceeds trough paused mode to keep graphics window active
   - refactoring of code: new sub-modules analysis and fileio 
+  - clean-up of repository by streamlining history: requires 'clone' instead of 'pull' to update
+
+### changes in 1.2.1rc1 with respect to 1.2.1rc0
   - bad pixels specified with option -b are now also stored in the headers of output files
   - files with a list of only one bad pixel (option -b) can now be read again
   - unsupported file formats for option -w now lead to a clear error message at program start
   - writing of frame and cluster files moved to fileio.py (classes frameWriter and clusterWriter),
     reading of cluster files by clusterReader now uses function fileio.read_clusters()
   - option -f now respects the directory given with the file name
-  - clean-up of repository by streamlining history: requires 'clone' instead of 'pull' to update
-  
+  - static methods of frameAnalyzer to write files (write_csv, write_clusters, cluster_record, write_csvheader and
+    write_clusterheader) removed, replaced by class fileio.clusterWriter
+  - unexpected errors during data acquisition are now reported with full information (traceback)
+  - Linux: Qt graphics uses xcb to avoid wayland warnings, unless QT_QPA_PLATFORM is set by the user
+  - code clean-up based on linting with ruff
